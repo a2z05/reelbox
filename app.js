@@ -1,4 +1,4 @@
-const $=s=>document.querySelector(s),ASSETS=['./','index.html','style.css','app.js','font.woff2','liquidglass.js','manifest.json','icon-192.png','icon-512.png'];
+const $=s=>document.querySelector(s),ASSETS=['./','index.html','style.css','app.js','font.woff2','dot.woff2','liquidglass.js','manifest.json','icon-192.png','icon-512.png'];
 const SRC={tiktok:'TikTok',instagram:'Instagram',camera:'Camera',friend:'Friend',other:'Other'};
 const cfg=Object.assign({mute:true,next:false,fit:'cover',speed:'1',explore:'1',only:'all',blur:'18',info:true,take:'all',calm:false,webgl:true},JSON.parse(localStorage.cfg||'{}'));
 let db,all=[],sel=new Set(),filter='all';
@@ -18,8 +18,10 @@ async function detect(f){
   if(/instagram/i.test(m))return['instagram','Instagram tag in metadata'];
   if(/insta(gram|save)?[_ .-]|instagram|snapinsta|sssinstagram|savegram/i.test(f.name))return['instagram','file name'];
   if(/instagram/i.test(f.folder||f.webkitRelativePath||''))return['instagram','Instagram folder'];
+  if(/tiktok/i.test(f.folder||''))return['tiktok','TikTok folder'];
   if(/com\.apple\.quicktime\.(make|model)|com\.android\.(version|capture)|\xA9xyz/.test(m))return['camera','phone camera metadata'];
   if(/^(VID_\d{8}|PXL_|IMG_\d|MOV_|\d{8}_\d{6})/i.test(f.name))return['camera','camera file name'];
+  if(/DCIM\/Camera/i.test(f.folder||''))return['camera','Camera folder'];
   return['other','no clear marker'];
 }
 async function add(files){
@@ -31,7 +33,7 @@ async function add(files){
     const[src,why]=await detect(f);
     if(old){if(src!=='other'){Object.assign(old,{src,why});await save(old)}continue}
     if(!(cfg.take==='all'||cfg.take===src||cfg.take==='social'&&(src==='tiktok'||src==='instagram'))){skip++;continue}
-    const v={id:crypto.randomUUID(),blob:f,name:f.name,size:f.size,date:f.lastModified,src,why,liked:false,views:0,score:0,seen:0};
+    const v={id:crypto.randomUUID(),blob:f,name:f.name,size:f.size,date:f.lastModified,mid:f.mid,tags:[],src,why,liked:false,views:0,score:0,seen:0};
     await save(v);all.push(v);n++
   }catch(e){toast(e.name==='QuotaExceededError'?'Storage is full':'Could not read '+f.name)}}
   toast(`${n} added`+(skip?`, ${skip} left out by the import filter`:''));navigator.storage?.persist?.();feed();lib();
@@ -41,7 +43,9 @@ async function add(files){
 function rank(){
   const pool=all.filter(v=>cfg.only==='all'||v.src===cfg.only),taste={};
   for(const k in SRC){const a=pool.filter(v=>v.src===k&&v.views);taste[k]=a.reduce((s,v)=>s+v.score/v.views,0)/(a.length||1)}
-  const list=pool.map(v=>({v,s:(v.liked?1.5:0)+(v.views?v.score/v.views:.8)+taste[v.src]-(Date.now()-v.seen<36e5?3:0)+Math.random()*cfg.explore})).sort((a,b)=>b.s-a.s).map(x=>x.v);
+  const like={};for(const v of pool)for(const t of v.tags||[])like[t]=(like[t]||0)+(v.liked?1:0)+(v.views?v.score/v.views-.5:0);
+  const topic=v=>(v.tags||[]).reduce((s,t)=>s+like[t],0)/((v.tags||[]).length*3||1);
+  const list=pool.map(v=>({v,s:(v.liked?1.5:0)+(v.views?v.score/v.views:.8)+taste[v.src]+Math.max(-1,Math.min(1.5,topic(v)))-(Date.now()-v.seen<36e5?3:0)+Math.random()*cfg.explore})).sort((a,b)=>b.s-a.s).map(x=>x.v);
   const out=[];while(list.length){const i=list.findIndex(v=>!(out.at(-1)?.src===v.src&&out.at(-2)?.src===v.src));out.push(...list.splice(Math.max(i,0),1))}
   return out;
 }
@@ -67,8 +71,11 @@ function clip(v){
   const sound=act('vol','Sound',()=>{cfg.mute=!cfg.mute;apply();document.querySelectorAll('.clip video').forEach(x=>x.muted=cfg.mute);toast(cfg.mute?'Muted':'Sound on')});
   c.append(el('div',{className:'side'},like,act('share','Share',()=>share(v)),sound,tag,act('trash','Delete',async()=>{if(await del([v.id]))c.remove()})));
   if(cfg.info)c.append(el('div',{className:'info'},title,el('span',{textContent:new Date(v.date).toLocaleDateString()+', '+v.why}),el('span',{textContent:v.name})));
-  let last=0,timer;
-  vid.onclick=()=>{const now=Date.now();if(now-last<280){clearTimeout(timer);if(!v.liked)like.click();const h=el('div',{className:'heart',textContent:'♥',onanimationend:()=>h.remove()});c.append(h)}else timer=setTimeout(()=>vid.paused?vid.play():vid.pause(),280);last=now};
+  let last=0,timer,hold,held;
+  const release=()=>{clearTimeout(hold);$('#badge').classList.remove('on');vid.playbackRate=+cfg.speed};
+  vid.onpointerdown=()=>{held=false;hold=setTimeout(()=>{held=true;vid.playbackRate=2;$('#badge').classList.add('on')},350)};
+  vid.onpointerup=vid.onpointercancel=vid.onpointerleave=release;vid.oncontextmenu=e=>e.preventDefault();
+  vid.onclick=()=>{if(held)return;const now=Date.now();if(now-last<280){clearTimeout(timer);if(!v.liked)like.click();const h=el('div',{className:'heart',textContent:'♥',onanimationend:()=>h.remove()});c.append(h)}else timer=setTimeout(()=>vid.paused?vid.play():vid.pause(),280);last=now};
   vid.ontimeupdate=()=>{const p=vid.currentTime/vid.duration||0;c.max=Math.max(c.max,p);bar.style.transform=`scaleX(${p})`};
   vid.onended=()=>c.nextSibling?.scrollIntoView({behavior:'smooth'});
   io.observe(c);return c;
@@ -99,6 +106,7 @@ async function restore(f){
 }
 function download(file){const a=el('a',{href:URL.createObjectURL(file),download:file.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}
 async function share(v){
+  if(window.Phone&&v.mid)return Phone.share(String(v.mid));
   const file=new File([v.blob],v.name,{type:v.blob.type||'video/mp4'});
   if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]}).catch(()=>{});else download(file);
 }
@@ -133,7 +141,7 @@ function settings(){
     ...group('Playback',row('Start muted','mute'),row('Auto-scroll at the end','next'),row('Video fit','fit',{cover:'Fill screen',contain:'Whole video'}),row('Speed','speed',{'0.75':'0.75×','1':'1×','1.25':'1.25×','1.5':'1.5×','2':'2×'})),
     ...group('Feed',row('Variety','explore',{'0.2':'Favorites','1':'Balanced','4':'Surprise me'}),row('Shows','only',{all:'Everything',...SRC}),row('File details','info')),
     ...group('Look',row('WebGL liquid glass','webgl'),row('Glass blur','blur',{'6':'Light','18':'Medium','32':'Heavy'}),row('Reduce motion','calm')),
-    el('h2',{textContent:'Data and app'}),el('div',{className:'wrap'},b('Back up',()=>all.length?download(pack(all)):toast('Nothing to back up yet')),b('Restore',()=>$('#pick').click()),b('Reset taste',async()=>{for(const v of all){Object.assign(v,{liked:false,views:0,score:0,seen:0});await save(v)}feed();toast('Taste reset')}),b('Update app',update),b('Install app',install)));
+    el('h2',{textContent:'Data and app'}),el('div',{className:'wrap'},b('Back up',()=>all.length?download(pack(all)):toast('Nothing to back up yet')),b('Restore',()=>$('#pick').click()),b('Reset taste',async()=>{for(const v of all){Object.assign(v,{liked:false,views:0,score:0,seen:0});await save(v)}feed();toast('Taste reset')}),b('Update app',()=>window.Phone?location.href='https://github.com/a2z05/reelbox/releases/latest':update()),b('Tag videos online',tagAll),b(cfg.key?'Change API key':'Add API key',()=>{const k=prompt('Anthropic API key (usage is billed to you)',cfg.key||'');if(k!==null){cfg.key=k.trim();apply();settings()}}),b('Install app',install)));
 }
 async function update(){
   if(!navigator.onLine)return toast('Connect to the internet to update');
@@ -203,10 +211,35 @@ document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
   if(b.dataset.t==='lib')lib();
   document.querySelectorAll('.clip').forEach(c=>{const v=c.querySelector('video');b.dataset.t!=='feed'?v.pause():c.on&&v.play().catch(()=>{})});
 });
-if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+if('serviceWorker'in navigator&&!window.Phone)navigator.serviceWorker.register('sw.js');
 const open=indexedDB.open('reelbox',1);open.onupgradeneeded=()=>open.result.createObjectStore('v',{keyPath:'id'});
 req(open).then(async d=>{db=d;all=await req(store('readonly').getAll());apply();settings();feed();liquid();shared()});
 /* Videos shared into the app from the gallery wait in this cache */
 async function shared(){const c=await caches.open('shared'),keys=await c.keys();if(!keys.length)return;
   const files=await Promise.all(keys.map(async k=>{const r=await c.match(k),b=await r.blob();return new File([b],decodeURIComponent(r.headers.get('x-name')),{type:b.type,lastModified:+r.headers.get('x-date')})}));
   await add(files);for(const k of keys)await c.delete(k)}
+
+/* Phone library (Android app only) */
+if(window.Phone){$('#phone').hidden=false;$('#phone').onclick=async()=>{
+  const r=Phone.list();if(r==='denied'){Phone.ask();return toast('Allow access, then tap again')}
+  const items=JSON.parse(r).filter(m=>!all.some(v=>v.name===m.name&&v.size===m.size)).slice(0,100);
+  for(let i=0;i<items.length;i+=5){const files=[];for(const m of items.slice(i,i+5))try{const f=new File([await(await fetch('media/'+m.id)).blob()],m.name,{type:'video/mp4',lastModified:m.date});f.folder=m.path;f.mid=m.id;files.push(f)}catch{}await add(files)}
+  if(!items.length)toast('Nothing new to import');
+}}
+/* Online topic tags: one still frame per video goes to the Anthropic API */
+function frame(v){return new Promise((ok,no)=>{const x=document.createElement('video'),u=URL.createObjectURL(v.blob);x.muted=true;x.preload='auto';x.src=u+'#t=1';
+  x.onloadeddata=()=>{const c=document.createElement('canvas'),s=384/Math.max(x.videoWidth,x.videoHeight);c.width=x.videoWidth*s;c.height=x.videoHeight*s;c.getContext('2d').drawImage(x,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.7).split(',')[1])};x.onerror=no;setTimeout(no,8000)})}
+async function tagAll(){
+  if(!navigator.onLine)return toast('Connect to the internet first');if(!cfg.key)return toast('Add your API key first');
+  const todo=all.filter(v=>!v.tags?.length).slice(0,25);let n=0;
+  for(const v of todo){toast(`Tagging ${++n} of ${todo.length}`);try{
+    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':cfg.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+      body:JSON.stringify({model:'claude-haiku-5-5',max_tokens:100,messages:[{role:'user',content:[{type:'image',source:{type:'base64',media_type:'image/jpeg',data:await frame(v)}},{type:'text',text:'Reply with only 3 to 5 lowercase topic tags for this video frame, comma separated.'}]}]})});
+    if(!r.ok)return toast('Tagging stopped, error '+r.status);
+    v.tags=(await r.json()).content.map(c=>c.text||'').join('').toLowerCase().split(',').map(t=>t.trim()).filter(Boolean).slice(0,5);await save(v);
+  }catch{}}
+  toast('Tagging finished');feed();
+}
+/* Motion blur that follows scroll speed */
+let py=0,pt=0,still;$('#feed').addEventListener('scroll',e=>{if(cfg.calm)return;const f=e.target,speed=Math.abs(f.scrollTop-py)/Math.max(16,e.timeStamp-pt);py=f.scrollTop;pt=e.timeStamp;
+  $('#mb feGaussianBlur').setAttribute('stdDeviation','0 '+Math.min(14,speed*4));f.style.filter='url(#mb)';clearTimeout(still);still=setTimeout(()=>f.style.filter='',90)},{passive:true});

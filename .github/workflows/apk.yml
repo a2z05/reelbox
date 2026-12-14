@@ -12,8 +12,14 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      - run: mkdir -p android/app/src/main/assets && cp *.html *.css *.js *.json *.woff2 *.png android/app/src/main/assets/
-      - run: gradle -p android assembleDebug -Pvc=${{ github.run_number }}
+      - run: mkdir -p android/app/src/main/assets && cp *.html *.css *.js *.json *.png *.woff2 android/app/src/main/assets/
+      - name: Restore signing key
+        env: { KEY_B64: '${{ secrets.KEY_B64 }}' }
+        run: |
+          test -n "$KEY_B64" || { echo "Run setup-key.sh first"; exit 1; }
+          echo "$KEY_B64" | base64 -d > android/key.p12
+      - env: { KEY_PASS: '${{ secrets.KEY_PASS }}' }
+        run: gradle -p android assembleDebug -Pvc=${{ github.run_number }}
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk reelbox.apk
       - uses: softprops/action-gh-release@v2
         with: { tag_name: 'v5.${{ github.run_number }}', files: reelbox.apk }

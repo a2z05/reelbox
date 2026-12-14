@@ -3,5 +3,5 @@ android {
   namespace 'app.reelbox'
   compileSdk 35
   defaultConfig { applicationId 'app.reelbox'; minSdk 29; targetSdk 34; versionCode((project.findProperty('vc') ?: '1') as int); versionName "5.${versionCode}" }
-  signingConfigs { debug { storeFile file('../key.p12'); storeType 'pkcs12'; storePassword 'reelbox'; keyAlias 'reelbox'; keyPassword 'reelbox' } }
+  signingConfigs { debug { storeFile file('../key.p12'); storeType 'pkcs12'; storePassword System.getenv('KEY_PASS'); keyAlias 'reelbox'; keyPassword System.getenv('KEY_PASS') } }
 }

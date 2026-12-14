@@ -1,16 +1,22 @@
 const $=s=>document.querySelector(s),NATIVE=window.Phone,VIDEO=/\.(mp4|mov|m4v|webm|mkv|3gp)$/i;
-const ASSETS=['./','index.html','style.css','app.js','m3.js','icons.js','manifest.json','icon-192.png','icon-512.png'];
+const ASSETS=['./','index.html','style.css','ui.css','dot.woff2','app.js','m3.js','icons.js','manifest.json','icon-192.png','icon-512.png'];
 const SRC={tiktok:'TikTok',instagram:'Instagram',camera:'Camera',youtube:'YouTube',whatsapp:'WhatsApp',telegram:'Telegram',snapchat:'Snapchat',screen:'Screen recording',friend:'Friend',other:'Other'};
 const cfg=Object.assign({fit:'contain',speed:'1',explore:'1',next:false,hideSeen:false,dbl:'like',hold:'2',haptics:true,dark:'dark'},JSON.parse(localStorage.cfg||'{}'));
+cfg.ui??='m3';delete cfg.gh;const M3=()=>cfg.ui==='m3';
 if(!['mono','you','expressive','blue','warm','green'].includes(cfg.theme))cfg.theme=NATIVE?'you':'mono';
 let db,all=[],queue=[],source='all',filter='all',sel=new Set(),page='';
 const store=m=>db.transaction('v',m).objectStore('v'),req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}),save=v=>req(store('readwrite').put(v));
 const el=(tag,props={},...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props))k in e?e[k]=v:e.setAttribute(k,v);e.append(...kids);return e};
 const icon=n=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 -960 960 960');s.innerHTML=`<path d="${ICONS[n]}"/>`;return s};
-const button=(text,onclick,tag='md-filled-button')=>el(tag,{onclick},text);
+const button=(text,onclick,tag='md-filled-button')=>M3()?el(tag,{onclick},text):el('button',{onclick,className:'btn'+(tag==='md-filled-button'?' main':'')},text);
+const chipSet=(...k)=>el(M3()?'md-chip-set':'div',{className:M3()?'':'chips'},...k);
+function chip(label,selected,fn){if(M3()){const c=el('md-filter-chip',{label,selected});c.onclick=()=>fn(c.selected);return c}
+  const c=el('button',{className:'chip'+(selected?' on':'')},label);c.onclick=()=>fn(c.classList.toggle('on'));return c}
+function flip(on,label){if(M3())return el('md-switch',{selected:on,ariaLabel:label});return el('span',{className:'sw'+(on?' on':'')})}
 let tt;function toast(m){$('#toast').textContent=m;$('#toast').classList.add('on');clearTimeout(tt);tt=setTimeout(()=>$('#toast').classList.remove('on'),2200)}
 const keep=()=>localStorage.cfg=JSON.stringify(cfg);
 function apply(){
+  document.documentElement.dataset.ui=cfg.ui;
   const seeds={mono:0xff777777,you:NATIVE?.accent?.()||0xff6750a4,expressive:0xff6750a4,blue:0xff3367d6,warm:0xffb3651f,green:0xff386a20};
   const dark=cfg.dark==='system'?matchMedia('(prefers-color-scheme: dark)').matches:cfg.dark==='dark';
   m3Theme(seeds[cfg.theme],cfg.theme==='mono'?'mono':cfg.theme==='expressive'?'expressive':'tonal',dark);
@@ -20,9 +26,11 @@ function apply(){
 function sheet(title,...nodes){$('#sheet').replaceChildren(el('h2',{textContent:title}),...nodes);$('#sheet').classList.add('on');$('#scrim').classList.add('on')}
 function shut(){$('#sheet').classList.remove('on');$('#scrim').classList.remove('on')}
 $('#scrim').onclick=shut;
-function item(text,ic,onclick,sub,end){const i=el('md-list-item',{type:'button',onclick},el('div',{slot:'headline'},text));
+function item(text,ic,onclick,sub,end){
+  if(!M3()){const t=el('span',{},text);if(sub)t.append(el('small',{textContent:sub}));const r=el('button',{className:'row',onclick},t);if(ic)r.prepend(icon(ic));if(end)r.append(end);return r}
+  const i=el('md-list-item',{type:'button',onclick},el('div',{slot:'headline'},text));
   if(ic){const s=icon(ic);s.setAttribute('slot','start');i.append(s)}if(sub)i.append(el('div',{slot:'supporting-text'},sub));if(end){end.slot='end';i.append(end)}return i}
-const list=(...k)=>el('md-list',{},...k);
+const list=(...k)=>el(M3()?'md-list':'div',{className:M3()?'':'rows'},...k);
 
 /* import */
 async function detect(f){
@@ -40,13 +48,13 @@ function chooser(items){
   if(!items.length)return toast('No new videos found');
   const on=new Set(),cells=new Map();let busy;
   const go=button('',async()=>{
-    if(busy||!on.size)return;busy=true;const picked=[...on],line=el('md-linear-progress',{value:0});go.before(line);let i=0,bad=0;
+    if(busy||!on.size)return;busy=true;const picked=[...on],line=el(M3()?'md-linear-progress':'progress',{value:0,max:1});go.before(line);let i=0,bad=0;
     for(const m of picked){try{const v=fresh(await m.make());await save(v);all.push(v)}catch{bad++}line.value=++i/picked.length;go.textContent=`Adding ${i} of ${picked.length}`}
     shut();refresh();toast(`${i-bad} added`+(bad?`, ${bad} failed`:''))});
   const sync=()=>{cells.forEach((c,m)=>c.classList.toggle('sel',on.has(m)));go.textContent=on.size?`Add ${on.size} videos`:'Select videos'};
-  const chip=(label,group)=>el('md-filter-chip',{label,onclick:e=>{const add=e.target.selected;group.forEach(m=>add?on.add(m):on.delete(m));sync()}});
+  const pick=(label,group)=>chip(label,false,add=>{group.forEach(m=>add?on.add(m):on.delete(m));sync()});
   for(const m of items){const c=el('button',{className:'cell',onclick:()=>{on.has(m)?on.delete(m):on.add(m);sync()}},el('img',{loading:'lazy',alt:'',...m.thumb&&{src:m.thumb}}),el('b',{textContent:m.name}));cells.set(m,c)}
-  sheet('What do you want to add?',el('md-chip-set',{},chip(`All ${items.length}`,items),...Object.keys(SRC).map(k=>[k,items.filter(m=>m.src===k)]).filter(x=>x[1].length).map(([k,g])=>chip(`${SRC[k]} ${g.length}`,g))),el('div',{className:'grid'},...cells.values()),go);sync();
+  sheet('What do you want to add?',chipSet(pick(`All ${items.length}`,items),...Object.keys(SRC).map(k=>[k,items.filter(m=>m.src===k)]).filter(x=>x[1].length).map(([k,g])=>pick(`${SRC[k]} ${g.length}`,g))),el('div',{className:'grid'},...cells.values()),go);sync();
   items.filter(m=>m.file).reduce((p,m)=>p.then(async()=>{if(!$('#sheet').classList.contains('on'))return;const t=await frame(m.file);if(t){m.thumb=t;cells.get(m).querySelector('img').src=t}}),Promise.resolve());
 }
 async function pickFiles(files){
@@ -132,11 +140,11 @@ document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{source=b.dataset
 /* library */
 function library(){
   const shown=all.filter(v=>filter==='all'||(filter==='liked'?v.liked:v.src===filter)),bar=el('div',{className:'bar',hidden:!sel.size});
-  const chips=['all','liked',...Object.keys(SRC).filter(k=>all.some(v=>v.src===k))].map(k=>el('md-filter-chip',{label:SRC[k]||(k==='all'?'All':'Liked'),selected:filter===k,onclick:()=>{filter=k;library()}}));
+  const chips=['all','liked',...Object.keys(SRC).filter(k=>all.some(v=>v.src===k))].map(k=>chip(SRC[k]||(k==='all'?'All':'Liked'),filter===k,()=>{filter=k;library()}));
   const cells=shown.map(v=>{const img=el('img',{loading:'lazy',alt:''});thumb(v).then(t=>{if(t)img.src=t});
     const c=el('button',{className:'cell'+(sel.has(v.id)?' sel':''),onclick:()=>{sel.has(v.id)?sel.delete(v.id):sel.add(v.id);c.classList.toggle('sel');bar.hidden=!sel.size}},img,el('b',{textContent:(v.liked?'♥ ':'')+SRC[v.src]}));return c});
   bar.append(button('All',()=>{shown.forEach(v=>sel.add(v.id));library()},'md-text-button'),button('Share',()=>{const p=all.filter(v=>sel.has(v.id));p.length===1?share(p[0]):exportPack(p)},'md-text-button'),button('Remove',()=>remove([...sel]),'md-text-button'),button('Cancel',()=>{sel.clear();library()},'md-text-button'));
-  $('#lib').replaceChildren(el('h1',{textContent:'Library'}),el('p',{textContent:`${all.length} videos, ${all.filter(v=>v.liked).length} liked`}),el('md-chip-set',{},...chips),el('div',{className:'grid'},...cells),all.length?bar:button('Add videos',addSheet));
+  $('#lib').replaceChildren(el('h1',{textContent:'Library'}),el('p',{textContent:`${all.length} videos, ${all.filter(v=>v.liked).length} liked`}),chipSet(...chips),el('div',{className:'grid'},...cells),all.length?bar:button('Add videos',addSheet));
 }
 /* backup: .reel files (web copies only) */
 function download(file){const a=el('a',{href:URL.createObjectURL(file),download:file.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}
@@ -151,24 +159,25 @@ async function restore(f){
     const v=fresh({blob,name,size,date:+m.date||Date.now(),src:SRC[m.src]?m.src:'friend',liked:!!m.liked});await save(v);all.push(v);n++}return n}
 
 /* settings */
-const OPT={theme:['Color',{you:'Material You',mono:'Monochrome',expressive:'Expressive',blue:'Blue',warm:'Warm',green:'Green'}],dark:['Mode',{dark:'Dark',light:'Light',system:'System'}],fit:['Video fit',{contain:'Whole video',cover:'Fill screen'}],speed:['Speed',{'0.5':'0.5×','1':'1×','1.25':'1.25×','1.5':'1.5×','2':'2×'}],explore:['Feed variety',{'0.2':'Favorites','1':'Balanced','4':'Surprise me'}],dbl:['Double tap',{like:'Like',seek:'Seek 10 s'}],hold:['Hold an edge',{'1.5':'1.5×','2':'2×','3':'3×'}]};
+const OPT={ui:['Interface',{m3:'Material 3',nothing:'Nothing',classic:'Classic'}],theme:['Color',{you:'Material You',mono:'Monochrome',expressive:'Expressive',blue:'Blue',warm:'Warm',green:'Green'}],dark:['Mode',{dark:'Dark',light:'Light',system:'System'}],fit:['Video fit',{contain:'Whole video',cover:'Fill screen'}],speed:['Speed',{'0.5':'0.5×','1':'1×','1.25':'1.25×','1.5':'1.5×','2':'2×'}],explore:['Feed variety',{'0.2':'Favorites','1':'Balanced','4':'Surprise me'}],dbl:['Double tap',{like:'Like',seek:'Seek 10 s'}],hold:['Hold an edge',{'1.5':'1.5×','2':'2×','3':'3×'}]};
 const TOGGLES={next:'Scroll to next when a video ends',hideSeen:'Hide watched videos',haptics:'Vibrate on like'};
-function choice(k){const[title,o]=OPT[k];return item(title,'',()=>sheet(title,list(...Object.entries(o).map(([val,t])=>{const pick=()=>{cfg[k]=val;apply();shut();settings();if(['fit','speed','explore'].includes(k))feed()};return item(t,'',pick,'',el('md-radio',{checked:cfg[k]===val,onclick:pick}))}))),o[cfg[k]])}
-function toggle(k){const s=el('md-switch',{selected:cfg[k],ariaLabel:TOGGLES[k]});s.onchange=()=>{cfg[k]=s.selected;keep();if(k!=='haptics')feed()};return item(TOGGLES[k],'',null,'',s)}
+function choice(k){const[title,o]=OPT[k];return item(title,'',()=>sheet(title,list(...Object.entries(o).map(([val,t])=>{const pick=()=>{cfg[k]=val;apply();shut();settings();if(k==='ui')feed();if(['fit','speed','explore'].includes(k))feed()};return item(t,'',pick,'',M3()?el('md-radio',{checked:cfg[k]===val,onclick:pick}):el('b',{},cfg[k]===val?'●':'○'))}))),o[cfg[k]])}
+function toggle(k){const w=flip(cfg[k],TOGGLES[k]),set=on=>{cfg[k]=on;keep();if(k!=='haptics')feed()};
+  if(M3()){w.onchange=()=>set(w.selected);return item(TOGGLES[k],'',null,'',w)}
+  return item(TOGGLES[k],'',()=>set(w.classList.toggle('on')),'',w)}
 function settings(){
   const face=el('button',{ariaLabel:'Change photo',onclick:()=>$('#face').click()});if(cfg.pfp)face.style.backgroundImage=`url(${cfg.pfp})`;
-  const name=el('md-outlined-text-field',{label:'Your name',value:cfg.name||'',maxLength:24});name.onchange=()=>{cfg.name=name.value;keep()};
+  const name=el(M3()?'md-outlined-text-field':'input',{label:'Your name',placeholder:M3()?'':'Your name',className:M3()?'':'btn',value:cfg.name||'',maxLength:24});name.onchange=()=>{cfg.name=name.value;keep()};
   const link='https://github.com/a2z05';
   $('#set').replaceChildren(el('h1',{textContent:'Settings'}),el('div',{className:'me'},face,name),
     el('h2',{textContent:'Videos'}),list(item('Add videos','add',addSheet),item('Back up','backup',()=>exportPack(all)),item('Restore a backup','history',()=>$('#pick').click())),
-    el('h2',{textContent:'Appearance'}),list(choice('theme'),choice('dark'),choice('fit')),
+    el('h2',{textContent:'Appearance'}),list(choice('ui'),...M3()?[choice('theme'),choice('dark')]:[],choice('fit')),
     el('h2',{textContent:'Feed and playback'}),list(choice('explore'),choice('speed'),choice('dbl'),choice('hold'),...Object.keys(TOGGLES).map(toggle)),
-    el('h2',{textContent:'About'}),list(item('Made by a2z (Vnerxy)','code',()=>location.href=link,'github.com/a2z05'),item('Update now','sync',()=>update(false),'Checks automatically when the app opens'),
-      NATIVE?item('Private repo access','',()=>{const k=prompt('Read-only GitHub token. Not needed if the repo is public.',cfg.gh||'');if(k!==null){cfg.gh=k.trim();keep()}},'Lets updates download'):''));
+    el('h2',{textContent:'About'}),list(item('Made by a2z (Vnerxy)','code',()=>location.href=link,'github.com/a2z05'),item('Update now','sync',()=>update(false),'Checks automatically when the app opens')));
 }
 $('#face').onchange=async e=>{const m=await createImageBitmap(e.target.files[0]),c=el('canvas',{width:192,height:192}),k=Math.max(192/m.width,192/m.height);c.getContext('2d').drawImage(m,(192-m.width*k)/2,(192-m.height*k)/2,m.width*k,m.height*k);cfg.pfp=c.toDataURL('image/jpeg',.85);keep();settings()};
 async function update(quiet){
-  if(NATIVE)return NATIVE.update(cfg.gh||'',quiet);if(!navigator.onLine)return quiet||toast('Connect to the internet to update');
+  if(NATIVE)return NATIVE.update('',quiet);if(!navigator.onLine)return quiet||toast('Connect to the internet to update');
   if(quiet)return navigator.serviceWorker?.getRegistration().then(r=>r?.update());
   try{const got=await Promise.all(ASSETS.map(async u=>{const r=await fetch(u,{cache:'reload'});if(!r.ok)throw 0;return[u,r]})),c=await caches.open('reelbox');for(const[u,r]of got)await c.put(u,r);location.reload()}catch{toast('Update failed')}}
 

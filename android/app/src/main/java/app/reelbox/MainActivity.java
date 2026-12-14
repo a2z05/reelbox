@@ -44,7 +44,7 @@ public class MainActivity extends Activity{
     c.setRequestProperty("Accept",accept);if(!token.isEmpty())c.setRequestProperty("Authorization","Bearer "+token);c.setInstanceFollowRedirects(false);return c;}
   @JavascriptInterface public void update(String token,boolean quiet){new Thread(()->{try{
     java.net.HttpURLConnection c=open("https://api.github.com/repos/a2z05/reelbox/releases/latest",token,"application/vnd.github+json");
-    if(c.getResponseCode()!=200){if(!quiet)say("Update check failed. Check your GitHub token.");return;}
+    if(c.getResponseCode()!=200){if(!quiet)say("Update check failed");return;}
     JSONObject j=new JSONObject(new java.util.Scanner(c.getInputStream(),"UTF-8").useDelimiter("\\A").next());
     if(j.getString("tag_name").equals("v"+getPackageManager().getPackageInfo(getPackageName(),0).versionName)){if(!quiet)say("You have the latest version");return;}
     say("Downloading update");c=open(j.getJSONArray("assets").getJSONObject(0).getString("url"),token,"application/octet-stream");

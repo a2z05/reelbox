@@ -1,12 +1,8 @@
 # Where everything is
-- [x] Import menu (sources, thumbnails on Android, select all): Settings > Library > Add videos
-- [x] Profile, video and liked counts: Settings
-- [x] Speed, fit, auto-scroll: Settings > Playback
-- [x] Variety, source, hide watched/liked, on-video details: Settings > Feed
-- [x] Double tap, seek step, hold speed, haptics: Settings > Gestures
-- [x] Themes, text size, corners, glass, motion blur: Settings > Appearance
-- [x] Backup, restore, details, tagging, reset: Settings > Library
-- [x] Updates, GitHub token, web install: Settings > App
-- [x] Liked and unwatched filters: Library
-- [ ] Collections, playlists, search, sorting
-- [ ] Full Material 3 themes, app lock, subtitles
+- Add videos: empty feed, Library (when empty), Settings > Videos
+- Like, share, more: on the video. Sideways, details, label, remove: More
+- For you / Liked: top of Home
+- Backup and restore: Settings > Videos
+- Color, mode, fit: Settings > Appearance
+- Variety, speed, gestures: Settings > Feed and playback
+- Credit, GitHub, updates: Settings > About

@@ -1,15 +1,9 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Reelsbox</title><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#07080d">
-<link rel="stylesheet" href="style.css"></head><body><div id="splash"><img src="icon-512.png" alt="Reelsbox"><i></i></div>
-<main id="feed"></main>
-<section id="lib" class="page"></section>
-<section id="set" class="page"></section>
-<button id="install" class="glass" hidden>Install Reelbox</button>
-<div id="dock"><canvas id="bg"></canvas><nav class="glass"><i></i><button data-t="feed" class="on"><svg viewBox="0 0 24 24"><path d="M5 4l14 8-14 8z"/></svg>For you</button><button data-t="lib"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>Library</button><button data-t="set"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6"/></svg>Settings</button></nav></div>
-<div id="sheet"><h1>Add videos</h1><button class="opt" id="phone" hidden><span><b>Import from phone</b><small>Choose which folders</small></span></button><button class="opt" id="gallery"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4"/></svg><span><b>From gallery</b><small>Open the Camera album and pick videos</small></span></button><button class="opt" id="files"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM9 13h6M9 17h6"/></svg><span><b>From files</b><small>Open DCIM, hold one video, then Select all</small></span></button><button class="opt" id="scan"><svg viewBox="0 0 24 24"><path d="M3 6h6l2 3h10v10H3z"/></svg><span><b>Scan a folder</b><small>Imports everything inside it</small></span></button><button class="opt" id="rescan"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6M18 2v5h-5"/></svg><span><b>Rescan last folder</b><small>Adds only new videos</small></span></button><small>Or in your gallery app, select videos and share them to Reelbox.</small></div><div id="scrim"></div>
-<input id="gal" type="file" accept="video/*" multiple hidden>
-<input id="folder" type="file" webkitdirectory multiple hidden>
-<div id="badge">2× speed</div><svg width="0" height="0" style="position:absolute"><filter id="mb"><feGaussianBlur stdDeviation="0 0"/></filter></svg><div id="fx"></div><div id="panel"></div><div id="toast" class="glass"></div>
-<input id="pick" type="file" multiple hidden accept=".mp4,.mov,.m4v,.webm,.mkv,.3gp,.reel">
-<script src="particles.js"></script><script src="confetti.js"></script><script src="liquidglass.js"></script><script src="app.js"></script></body></html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Reelsbox</title>
+<style>html,body{background:#000;margin:0}#splash{position:fixed;inset:0;z-index:30;background:#000;display:grid;place-content:center;transition:opacity .3s}#splash img{width:120px;animation:s 1s ease-in-out infinite alternate}#splash.off{opacity:0;pointer-events:none}@keyframes s{to{transform:scale(1.08) rotate(3deg)}}</style>
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="stylesheet" href="style.css"></head><body>
+<div id="splash"><img src="icon-192.png" alt="Reelsbox"></div>
+<main id="feed"></main><div id="top"><button data-f="all" class="on">For you</button><button data-f="liked">Liked</button></div>
+<section id="lib" class="page"></section><section id="set" class="page"></section>
+<nav></nav><div id="scrim"></div><div id="sheet"></div><div id="toast"></div>
+<input id="pick" type="file" multiple hidden accept=".mp4,.mov,.m4v,.webm,.mkv,.3gp,.reel"><input id="gal" type="file" accept="video/*" multiple hidden><input id="folder" type="file" webkitdirectory multiple hidden><input id="face" type="file" accept="image/*" hidden>
+<script src="m3.js"></script><script src="icons.js"></script><script src="app.js"></script></body></html>

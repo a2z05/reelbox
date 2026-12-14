@@ -1,4 +1,4 @@
-const $=s=>document.querySelector(s),ASSETS=['./','index.html','style.css','app.js','liquidglass.js','manifest.json','icon-192.png','icon-512.png'];
+const $=s=>document.querySelector(s),ASSETS=['./','index.html','style.css','app.js','font.woff2','liquidglass.js','manifest.json','icon-192.png','icon-512.png'];
 const SRC={tiktok:'TikTok',instagram:'Instagram',camera:'Camera',friend:'Friend',other:'Other'};
 const cfg=Object.assign({mute:true,next:false,fit:'cover',speed:'1',explore:'1',only:'all',blur:'18',info:true,take:'all',calm:false,webgl:true},JSON.parse(localStorage.cfg||'{}'));
 let db,all=[],sel=new Set(),filter='all';
@@ -57,12 +57,16 @@ function stop(c){
   c.v.views++;c.v.score+=c.max;c.v.seen=Date.now();if(all.includes(c.v))save(c.v);
   URL.revokeObjectURL(vid.src);vid.removeAttribute('src');vid.load();
 }
+const ICON={"like": "M12 20S3 15 3 8.5A4.5 4.5 0 0 1 12 6a4.5 4.5 0 0 1 9 2.500C21 15 12 20 12 20z", "share": "M14 5l7 7-7 7v-4c-6 0-9 2-11 5 0-7 4-11 11-11z", "tag": "M3 3h8l10 10-8 8L3 11zM7.500 7.500h.01", "trash": "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13", "vol": "M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6"};
+const act=(icon,text,f)=>el('button',{innerHTML:`<svg viewBox="0 0 24 24"><path d="${ICON[icon]}"/></svg>${text}`,onclick:f});
 function clip(v){
   const vid=el('video',{playsInline:true,preload:'none'}),bar=el('div',{className:'bar'}),c=el('article',{className:'clip',v},vid,bar);
-  const like=btn('♥ Like',()=>{v.liked=!v.liked;like.classList.toggle('liked',v.liked);save(v)});like.classList.toggle('liked',v.liked);
-  const tag=btn(SRC[v.src],()=>{const k=Object.keys(SRC);v.src=k[(k.indexOf(v.src)+1)%k.length];v.why='set by you';tag.textContent=SRC[v.src];save(v);toast('Marked as '+SRC[v.src])});
-  c.append(el('div',{className:'side'},like,btn('Share',()=>share(v)),tag,btn('Delete',async()=>{if(await del([v.id]))c.remove()})));
-  if(cfg.info)c.append(el('div',{className:'info',textContent:v.name+'\n'+new Date(v.date).toLocaleDateString()+', '+v.why}));
+  const like=act('like','Like',()=>{v.liked=!v.liked;like.classList.toggle('liked',v.liked);save(v)});like.classList.toggle('liked',v.liked);
+  const title=el('b',{textContent:SRC[v.src]});
+  const tag=act('tag','Label',()=>{const k=Object.keys(SRC);v.src=k[(k.indexOf(v.src)+1)%k.length];v.why='set by you';title.textContent=SRC[v.src];save(v)});
+  const sound=act('vol','Sound',()=>{cfg.mute=!cfg.mute;apply();document.querySelectorAll('.clip video').forEach(x=>x.muted=cfg.mute);toast(cfg.mute?'Muted':'Sound on')});
+  c.append(el('div',{className:'side'},like,act('share','Share',()=>share(v)),sound,tag,act('trash','Delete',async()=>{if(await del([v.id]))c.remove()})));
+  if(cfg.info)c.append(el('div',{className:'info'},title,el('span',{textContent:new Date(v.date).toLocaleDateString()+', '+v.why}),el('span',{textContent:v.name})));
   let last=0,timer;
   vid.onclick=()=>{const now=Date.now();if(now-last<280){clearTimeout(timer);if(!v.liked)like.click();const h=el('div',{className:'heart',textContent:'♥',onanimationend:()=>h.remove()});c.append(h)}else timer=setTimeout(()=>vid.paused?vid.play():vid.pause(),280);last=now};
   vid.ontimeupdate=()=>{const p=vid.currentTime/vid.duration||0;c.max=Math.max(c.max,p);bar.style.transform=`scaleX(${p})`};
@@ -73,7 +77,7 @@ function append(){$('#feed').append(...rank().map(clip))}
 function feed(){
   const f=$('#feed');[...f.children].forEach(c=>{if(c.v){stop(c);io.unobserve(c)}});f.replaceChildren();
   append();
-  if(!f.children.length)f.append(el('div',{className:'empty'},el('h1',{textContent:'Your feed is empty'}),el('p',{textContent:'Pick videos saved on this phone. They never leave it unless you share them.'}),btn('Scan a folder',()=>scan()),btn('Pick videos',()=>$('#pick').click())));
+  if(!f.children.length)f.append(el('div',{className:'empty'},el('h1',{textContent:'Your feed is empty'}),el('p',{textContent:'Pick videos saved on this phone. They never leave it unless you share them.'}),btn('Add videos',()=>$('#sheet').classList.add('on'),'pill main')));
 }
 
 /* One .reel file format for sharing, saving and backup */
@@ -107,14 +111,14 @@ const thumbs=new IntersectionObserver(es=>es.forEach(e=>{const t=e.target;if(e.i
 const picked=()=>all.filter(v=>sel.has(v.id));
 function lib(){
   const L=$('#lib');L.querySelectorAll('video[src]').forEach(t=>URL.revokeObjectURL(t.src.split('#')[0]));
-  const list=all.filter(v=>filter==='all'||v.src===filter);
-  const chips=['all',...Object.keys(SRC)].map(k=>btn(k==='all'?'All':SRC[k],()=>{filter=k;lib()},filter===k?'glass':''));
-  const need=f=>()=>sel.size?f():toast('Tap videos to select them first');
+  const list=all.filter(v=>filter==='all'||v.src===filter),acts=el('div',{className:'acts glass'});
+  const mark=()=>acts.classList.toggle('on',sel.size>0);
+  const chips=['all',...Object.keys(SRC)].map(k=>btn(k==='all'?'All':SRC[k],()=>{filter=k;lib()},'pill'+(filter===k?' on':'')));
   const cells=list.map(v=>{const t=el('video',{muted:true,preload:'metadata',blob:v.blob});thumbs.observe(t);
-    const b=btn('',()=>{sel.has(v.id)?sel.delete(v.id):sel.add(v.id);b.classList.toggle('sel')},'cell'+(sel.has(v.id)?' sel':''));b.append(t,el('span',{textContent:SRC[v.src]}));return b});
-  L.replaceChildren(el('h1',{textContent:'Library'}),el('p',{textContent:`${all.length} videos, ${(all.reduce((s,v)=>s+v.size,0)/1e6).toFixed(0)} MB`}),el('div',{className:'row'},...chips),
-    el('div',{className:'row'},btn('Share pack',need(async()=>{const f=pack(picked());if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]}).catch(()=>{});else download(f)})),btn('Save pack',need(()=>download(pack(picked())))),btn('Select all',()=>{list.forEach(v=>sel.add(v.id));lib()}),btn('Delete',need(()=>del([...sel]).then(ok=>ok&&feed())))),
-    el('div',{className:'grid'},...cells));
+    const b=btn('',()=>{sel.has(v.id)?sel.delete(v.id):sel.add(v.id);b.classList.toggle('sel');mark()},'cell'+(sel.has(v.id)?' sel':''));b.append(t,el('span',{textContent:SRC[v.src]}));return b});
+  acts.append(btn('All',()=>{list.forEach(v=>sel.add(v.id));lib()},''),btn('Share',async()=>{const f=pack(picked());if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]}).catch(()=>{});else download(f)},''),btn('Save',()=>download(pack(picked())),''),btn('Delete',()=>del([...sel]).then(ok=>ok&&feed()),''),btn('Cancel',()=>{sel.clear();lib()},''));
+  mark();
+  L.replaceChildren(el('h1',{textContent:'Library'}),el('p',{textContent:`${all.length} videos, ${(all.reduce((s,v)=>s+v.size,0)/1e6).toFixed(0)} MB. Tap to select.`}),el('div',{className:'chips'},...chips),el('div',{className:'grid'},...cells),acts);
 }
 
 /* Settings, install, update */
@@ -123,11 +127,13 @@ function settings(){
   const row=(text,key,opts)=>{let i;
     if(opts){i=el('select',{},...Object.entries(opts).map(([value,textContent])=>el('option',{value,textContent})));i.value=cfg[key]}else i=el('input',{type:'checkbox',checked:cfg[key]});
     i.onchange=()=>{cfg[key]=opts?i.value:i.checked;apply();feed();liquid()};return el('label',{},text,i)};
+  const group=(t,...k)=>[el('h2',{textContent:t}),el('div',{className:'group'},...k)];
+  const b=(t,f)=>btn(t,f,'pill');
   $('#set').replaceChildren(el('h1',{textContent:'Settings'}),
-    row('Start muted','mute'),row('Auto-scroll when a video ends','next'),row('Show file details','info'),row('Reduce motion','calm'),row('WebGL liquid glass','webgl'),
-    row('Video fit','fit',{cover:'Fill screen',contain:'Show whole video'}),row('Speed','speed',{'0.75':'0.75×','1':'1×','1.25':'1.25×','1.5':'1.5×','2':'2×'}),
-    row('Feed variety','explore',{'0.2':'Favorites','1':'Balanced','4':'Surprise me'}),row('Feed shows','only',{all:'Everything',...SRC}),row('Glass blur','blur',{'6':'Light','18':'Medium','32':'Heavy'}),
-    el('div',{className:'row'},btn('Back up everything',()=>all.length?download(pack(all)):toast('Nothing to back up yet')),btn('Restore a backup',()=>$('#pick').click()),btn('Reset taste',async()=>{for(const v of all){Object.assign(v,{liked:false,views:0,score:0,seen:0});await save(v)}feed();toast('Taste reset')}),btn('Update app',update),btn('Install app',install)));
+    ...group('Playback',row('Start muted','mute'),row('Auto-scroll at the end','next'),row('Video fit','fit',{cover:'Fill screen',contain:'Whole video'}),row('Speed','speed',{'0.75':'0.75×','1':'1×','1.25':'1.25×','1.5':'1.5×','2':'2×'})),
+    ...group('Feed',row('Variety','explore',{'0.2':'Favorites','1':'Balanced','4':'Surprise me'}),row('Shows','only',{all:'Everything',...SRC}),row('File details','info')),
+    ...group('Look',row('WebGL liquid glass','webgl'),row('Glass blur','blur',{'6':'Light','18':'Medium','32':'Heavy'}),row('Reduce motion','calm')),
+    el('h2',{textContent:'Data and app'}),el('div',{className:'wrap'},b('Back up',()=>all.length?download(pack(all)):toast('Nothing to back up yet')),b('Restore',()=>$('#pick').click()),b('Reset taste',async()=>{for(const v of all){Object.assign(v,{liked:false,views:0,score:0,seen:0});await save(v)}feed();toast('Taste reset')}),b('Update app',update),b('Install app',install)));
 }
 async function update(){
   if(!navigator.onLine)return toast('Connect to the internet to update');
@@ -141,6 +147,8 @@ addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt_=e;$('#inst
 addEventListener('appinstalled',()=>$('#install').hidden=true);
 function install(){if(prompt_){prompt_.prompt();prompt_=null;$('#install').hidden=true}else toast('Use the browser menu, then Add to Home screen')}
 $('#install').onclick=install;$('#add').onclick=()=>$('#sheet').classList.toggle('on');
+$('#gallery').onclick=()=>$('#gal').click();$('#scrim').onclick=()=>$('#sheet').classList.remove('on');
+$('#gal').onchange=e=>{add([...e.target.files]).then(()=>e.target.value='')};
 $('#files').onclick=()=>$('#pick').click();$('#scan').onclick=()=>scan();$('#rescan').onclick=()=>scan(true);
 $('#only').value=cfg.take;$('#only').onchange=e=>{cfg.take=e.target.value;apply()};
 const VIDEO=/\.(mp4|mov|m4v|webm|mkv|3gp)$/i;
@@ -197,4 +205,8 @@ document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
 });
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 const open=indexedDB.open('reelbox',1);open.onupgradeneeded=()=>open.result.createObjectStore('v',{keyPath:'id'});
-req(open).then(async d=>{db=d;all=await req(store('readonly').getAll());apply();settings();feed();liquid()});
+req(open).then(async d=>{db=d;all=await req(store('readonly').getAll());apply();settings();feed();liquid();shared()});
+/* Videos shared into the app from the gallery wait in this cache */
+async function shared(){const c=await caches.open('shared'),keys=await c.keys();if(!keys.length)return;
+  const files=await Promise.all(keys.map(async k=>{const r=await c.match(k),b=await r.blob();return new File([b],decodeURIComponent(r.headers.get('x-name')),{type:b.type,lastModified:+r.headers.get('x-date')})}));
+  await add(files);for(const k of keys)await c.delete(k)}

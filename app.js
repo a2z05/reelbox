@@ -1,0 +1,148 @@
+const $=s=>document.querySelector(s),ASSETS=['./','index.html','style.css','app.js','manifest.json','icon-192.png','icon-512.png'];
+const SRC={tiktok:'TikTok',camera:'Camera',friend:'Friend',other:'Other'};
+const cfg=Object.assign({mute:true,next:false,fit:'cover',speed:'1',explore:'1',only:'all',blur:'18',info:true,calm:false},JSON.parse(localStorage.cfg||'{}'));
+let db,all=[],sel=new Set(),filter='all';
+const store=m=>db.transaction('v',m).objectStore('v');
+const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const save=v=>req(store('readwrite').put(v));
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+const btn=(t,f,cls='glass')=>el('button',{textContent:t,onclick:f,className:cls});
+let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2600)}
+
+/* Source detection: MP4 metadata first, then file name */
+async function detect(f){
+  const n=2<<20,d=new TextDecoder('latin1');
+  const m=d.decode(await f.slice(0,n).arrayBuffer())+d.decode(await f.slice(Math.max(0,f.size-n)).arrayBuffer());
+  if(/vid:v[0-9a-z]{4,}|aigc_info|tiktok|musical\.ly/i.test(m))return['tiktok','TikTok tag in metadata'];
+  if(/tiktok|snaptik|ssstik|musically/i.test(f.name))return['tiktok','file name'];
+  if(/com\.apple\.quicktime\.(make|model)|com\.android\.(version|capture)|\xA9xyz/.test(m))return['camera','phone camera metadata'];
+  if(/^(VID_\d{8}|PXL_|IMG_\d|MOV_|\d{8}_\d{6})/i.test(f.name))return['camera','camera file name'];
+  return['other','no clear marker'];
+}
+async function add(files){
+  let n=0;
+  for(const f of files){try{
+    if(f.name.endsWith('.reel')){n+=await restore(f);continue}
+    if(all.some(v=>v.name===f.name&&v.size===f.size))continue;
+    const[src,why]=await detect(f);
+    const v={id:crypto.randomUUID(),blob:f,name:f.name,size:f.size,date:f.lastModified,src,why,liked:false,views:0,score:0,seen:0};
+    await save(v);all.push(v);n++;toast('Added '+n)
+  }catch(e){toast(e.name==='QuotaExceededError'?'Storage is full':'Could not read '+f.name)}}
+  toast(n+' videos added');navigator.storage?.persist?.();feed();lib();
+}
+
+/* For You ranking: likes, watch time, source taste, freshness, a bit of chance */
+function rank(){
+  const pool=all.filter(v=>cfg.only==='all'||v.src===cfg.only),taste={};
+  for(const k in SRC){const a=pool.filter(v=>v.src===k&&v.views);taste[k]=a.reduce((s,v)=>s+v.score/v.views,0)/(a.length||1)}
+  const list=pool.map(v=>({v,s:(v.liked?1.5:0)+(v.views?v.score/v.views:.8)+taste[v.src]-(Date.now()-v.seen<36e5?3:0)+Math.random()*cfg.explore})).sort((a,b)=>b.s-a.s).map(x=>x.v);
+  const out=[];while(list.length){const i=list.findIndex(v=>!(out.at(-1)?.src===v.src&&out.at(-2)?.src===v.src));out.push(...list.splice(Math.max(i,0),1))}
+  return out;
+}
+const io=new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting?play(e.target):stop(e.target)),{root:$('#feed'),threshold:.6});
+function play(c){
+  const v=c.v,vid=c.querySelector('video');if(!vid.src)vid.src=URL.createObjectURL(v.blob);
+  Object.assign(vid,{muted:cfg.mute,loop:!cfg.next,playbackRate:+cfg.speed});c.max=0;c.on=true;
+  if($('[data-t=feed].on'))vid.play().catch(()=>{});
+  if(c===$('#feed').lastChild&&all.length>1)append();
+}
+function stop(c){
+  const vid=c.querySelector('video');if(!c.on)return;c.on=false;vid.pause();
+  c.v.views++;c.v.score+=c.max;c.v.seen=Date.now();if(all.includes(c.v))save(c.v);
+  URL.revokeObjectURL(vid.src);vid.removeAttribute('src');vid.load();
+}
+function clip(v){
+  const vid=el('video',{playsInline:true,preload:'none'}),bar=el('div',{className:'bar'}),c=el('article',{className:'clip',v},vid,bar);
+  const like=btn('♥ Like',()=>{v.liked=!v.liked;like.classList.toggle('liked',v.liked);save(v)});like.classList.toggle('liked',v.liked);
+  const tag=btn(SRC[v.src],()=>{const k=Object.keys(SRC);v.src=k[(k.indexOf(v.src)+1)%4];v.why='set by you';tag.textContent=SRC[v.src];save(v);toast('Marked as '+SRC[v.src])});
+  c.append(el('div',{className:'side'},like,btn('Share',()=>share(v)),tag,btn('Delete',async()=>{if(await del([v.id]))c.remove()})));
+  if(cfg.info)c.append(el('div',{className:'info',textContent:v.name+'\n'+new Date(v.date).toLocaleDateString()+', '+v.why}));
+  let last=0,timer;
+  vid.onclick=()=>{const now=Date.now();if(now-last<280){clearTimeout(timer);if(!v.liked)like.click();const h=el('div',{className:'heart',textContent:'♥',onanimationend:()=>h.remove()});c.append(h)}else timer=setTimeout(()=>vid.paused?vid.play():vid.pause(),280);last=now};
+  vid.ontimeupdate=()=>{const p=vid.currentTime/vid.duration||0;c.max=Math.max(c.max,p);bar.style.transform=`scaleX(${p})`};
+  vid.onended=()=>c.nextSibling?.scrollIntoView({behavior:'smooth'});
+  io.observe(c);return c;
+}
+function append(){$('#feed').append(...rank().map(clip))}
+function feed(){
+  const f=$('#feed');[...f.children].forEach(c=>{if(c.v){stop(c);io.unobserve(c)}});f.replaceChildren();
+  append();
+  if(!f.children.length)f.append(el('div',{className:'empty'},el('h1',{textContent:'Your feed is empty'}),el('p',{textContent:'Pick videos saved on this phone. They never leave it unless you share them.'}),btn('Add videos',()=>$('#pick').click())));
+}
+
+/* One .reel file format for sharing, saving and backup */
+function pack(list){
+  const head=new TextEncoder().encode(JSON.stringify(list.map(({blob,id,...m})=>({...m,type:blob.type}))));
+  return new File(['RBX1',String(head.length).padStart(10,'0'),head,...list.map(v=>v.blob)],`reelbox-${list.length}-${Date.now()}.reel`);
+}
+async function restore(f){
+  if(await f.slice(0,4).text()!=='RBX1')throw Error('bad file');
+  const len=+await f.slice(4,14).text(),meta=JSON.parse(await f.slice(14,14+len).text());
+  const own=confirm('Is this your own backup? Cancel if a friend sent it.');let at=14+len,n=0;
+  for(const m of meta){
+    const size=+m.size,blob=f.slice(at,at+size,/^video\//.test(m.type)?m.type:'video/mp4');at+=size;
+    const name=String(m.name);if(all.some(v=>v.name===name&&v.size===size))continue;
+    const v={id:crypto.randomUUID(),blob,name,size,date:+m.date||Date.now(),src:own&&SRC[m.src]?m.src:'friend',why:own?'restored':'shared with you',liked:own&&!!m.liked,views:own?+m.views||0:0,score:own?+m.score||0:0,seen:0};
+    await save(v);all.push(v);n++
+  }
+  return n;
+}
+function download(file){const a=el('a',{href:URL.createObjectURL(file),download:file.name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}
+async function share(v){
+  const file=new File([v.blob],v.name,{type:v.blob.type||'video/mp4'});
+  if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]}).catch(()=>{});else download(file);
+}
+async function del(ids){
+  if(!confirm(`Delete ${ids.length} from Reelbox? Your phone's originals stay.`))return false;
+  for(const id of ids)await req(store('readwrite').delete(id));
+  all=all.filter(v=>!ids.includes(v.id));sel.clear();lib();return true;
+}
+const thumbs=new IntersectionObserver(es=>es.forEach(e=>{const t=e.target;if(e.isIntersecting){t.src=URL.createObjectURL(t.blob)+'#t=0.5';thumbs.unobserve(t)}}));
+const picked=()=>all.filter(v=>sel.has(v.id));
+function lib(){
+  const L=$('#lib');L.querySelectorAll('video[src]').forEach(t=>URL.revokeObjectURL(t.src.split('#')[0]));
+  const list=all.filter(v=>filter==='all'||v.src===filter);
+  const chips=['all',...Object.keys(SRC)].map(k=>btn(k==='all'?'All':SRC[k],()=>{filter=k;lib()},filter===k?'glass':''));
+  const need=f=>()=>sel.size?f():toast('Tap videos to select them first');
+  const cells=list.map(v=>{const t=el('video',{muted:true,preload:'metadata',blob:v.blob});thumbs.observe(t);
+    const b=btn('',()=>{sel.has(v.id)?sel.delete(v.id):sel.add(v.id);b.classList.toggle('sel')},'cell'+(sel.has(v.id)?' sel':''));b.append(t,el('span',{textContent:SRC[v.src]}));return b});
+  L.replaceChildren(el('h1',{textContent:'Library'}),el('p',{textContent:`${all.length} videos, ${(all.reduce((s,v)=>s+v.size,0)/1e6).toFixed(0)} MB`}),el('div',{className:'row'},...chips),
+    el('div',{className:'row'},btn('Share pack',need(async()=>{const f=pack(picked());if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]}).catch(()=>{});else download(f)})),btn('Save pack',need(()=>download(pack(picked())))),btn('Delete',need(()=>del([...sel]).then(ok=>ok&&feed())))),
+    el('div',{className:'grid'},...cells));
+}
+
+/* Settings, install, update */
+function apply(){const s=document.documentElement.style;s.setProperty('--fit',cfg.fit);s.setProperty('--blur',cfg.blur+'px');document.body.classList.toggle('calm',cfg.calm);localStorage.cfg=JSON.stringify(cfg)}
+function settings(){
+  const row=(text,key,opts)=>{let i;
+    if(opts){i=el('select',{},...Object.entries(opts).map(([value,textContent])=>el('option',{value,textContent})));i.value=cfg[key]}else i=el('input',{type:'checkbox',checked:cfg[key]});
+    i.onchange=()=>{cfg[key]=opts?i.value:i.checked;apply();feed()};return el('label',{},text,i)};
+  $('#set').replaceChildren(el('h1',{textContent:'Settings'}),
+    row('Start muted','mute'),row('Auto-scroll when a video ends','next'),row('Show file details','info'),row('Reduce motion','calm'),
+    row('Video fit','fit',{cover:'Fill screen',contain:'Show whole video'}),row('Speed','speed',{'0.75':'0.75×','1':'1×','1.25':'1.25×','1.5':'1.5×','2':'2×'}),
+    row('Feed variety','explore',{'0.2':'Favorites','1':'Balanced','4':'Surprise me'}),row('Feed shows','only',{all:'Everything',...SRC}),row('Glass blur','blur',{'6':'Light','18':'Medium','32':'Heavy'}),
+    el('div',{className:'row'},btn('Back up everything',()=>all.length?download(pack(all)):toast('Nothing to back up yet')),btn('Restore a backup',()=>$('#pick').click()),btn('Reset taste',async()=>{for(const v of all){Object.assign(v,{liked:false,views:0,score:0,seen:0});await save(v)}feed();toast('Taste reset')}),btn('Update app',update),btn('Install app',install)));
+}
+async function update(){
+  if(!navigator.onLine)return toast('Connect to the internet to update');
+  try{toast('Downloading update');
+    const got=await Promise.all(ASSETS.map(async u=>{const r=await fetch(u,{cache:'reload'});if(!r.ok||r.redirected&&!r.url.startsWith(location.origin))throw 0;return[u,r]}));
+    const c=await caches.open('reelbox');for(const[u,r]of got)await c.put(u,r);location.reload();
+  }catch{toast('Update failed. The current version still works.')}
+}
+let prompt_;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt_=e;$('#install').hidden=false});
+addEventListener('appinstalled',()=>$('#install').hidden=true);
+function install(){if(prompt_){prompt_.prompt();prompt_=null;$('#install').hidden=true}else toast('Use the browser menu, then Add to Home screen')}
+$('#install').onclick=install;$('#add').onclick=()=>$('#pick').click();
+$('#pick').onchange=e=>{add([...e.target.files]).then(()=>e.target.value='')};
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('[data-t]').forEach(x=>x.classList.toggle('on',x===b));
+  $('nav i').style.transform=`translateX(${[...b.parentNode.children].indexOf(b)-1}00%)`;
+  for(const id of['lib','set'])$('#'+id).classList.toggle('on',b.dataset.t===id);
+  if(b.dataset.t==='lib')lib();
+  document.querySelectorAll('.clip').forEach(c=>{const v=c.querySelector('video');b.dataset.t!=='feed'?v.pause():c.on&&v.play().catch(()=>{})});
+});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+const open=indexedDB.open('reelbox',1);open.onupgradeneeded=()=>open.result.createObjectStore('v',{keyPath:'id'});
+req(open).then(async d=>{db=d;all=await req(store('readonly').getAll());apply();settings();feed()});

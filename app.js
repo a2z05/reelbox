@@ -1,6 +1,6 @@
-const $=s=>document.querySelector(s),ASSETS=['./','index.html','style.css','app.js','manifest.json','icon-192.png','icon-512.png'];
-const SRC={tiktok:'TikTok',camera:'Camera',friend:'Friend',other:'Other'};
-const cfg=Object.assign({mute:true,next:false,fit:'cover',speed:'1',explore:'1',only:'all',blur:'18',info:true,calm:false},JSON.parse(localStorage.cfg||'{}'));
+const $=s=>document.querySelector(s),ASSETS=['./','index.html','style.css','app.js','liquidglass.js','manifest.json','icon-192.png','icon-512.png'];
+const SRC={tiktok:'TikTok',instagram:'Instagram',camera:'Camera',friend:'Friend',other:'Other'};
+const cfg=Object.assign({mute:true,next:false,fit:'cover',speed:'1',explore:'1',only:'all',blur:'18',info:true,take:'all',calm:false,webgl:true},JSON.parse(localStorage.cfg||'{}'));
 let db,all=[],sel=new Set(),filter='all';
 const store=m=>db.transaction('v',m).objectStore('v');
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
@@ -15,20 +15,26 @@ async function detect(f){
   const m=d.decode(await f.slice(0,n).arrayBuffer())+d.decode(await f.slice(Math.max(0,f.size-n)).arrayBuffer());
   if(/vid:v[0-9a-z]{4,}|aigc_info|tiktok|musical\.ly/i.test(m))return['tiktok','TikTok tag in metadata'];
   if(/tiktok|snaptik|ssstik|musically/i.test(f.name))return['tiktok','file name'];
+  if(/instagram/i.test(m))return['instagram','Instagram tag in metadata'];
+  if(/insta(gram|save)?[_ .-]|instagram|snapinsta|sssinstagram|savegram/i.test(f.name))return['instagram','file name'];
+  if(/instagram/i.test(f.folder||f.webkitRelativePath||''))return['instagram','Instagram folder'];
   if(/com\.apple\.quicktime\.(make|model)|com\.android\.(version|capture)|\xA9xyz/.test(m))return['camera','phone camera metadata'];
   if(/^(VID_\d{8}|PXL_|IMG_\d|MOV_|\d{8}_\d{6})/i.test(f.name))return['camera','camera file name'];
   return['other','no clear marker'];
 }
 async function add(files){
-  let n=0;
-  for(const f of files){try{
+  let n=0,i=0,skip=0;$('#sheet').classList.remove('on');
+  for(const f of files){i++;toast(`Checking ${i} of ${files.length}`);try{
     if(f.name.endsWith('.reel')){n+=await restore(f);continue}
-    if(all.some(v=>v.name===f.name&&v.size===f.size))continue;
+    const old=all.find(v=>v.name===f.name&&v.size===f.size);
+    if(old&&old.src!=='other')continue;
     const[src,why]=await detect(f);
+    if(old){if(src!=='other'){Object.assign(old,{src,why});await save(old)}continue}
+    if(!(cfg.take==='all'||cfg.take===src||cfg.take==='social'&&(src==='tiktok'||src==='instagram'))){skip++;continue}
     const v={id:crypto.randomUUID(),blob:f,name:f.name,size:f.size,date:f.lastModified,src,why,liked:false,views:0,score:0,seen:0};
-    await save(v);all.push(v);n++;toast('Added '+n)
+    await save(v);all.push(v);n++
   }catch(e){toast(e.name==='QuotaExceededError'?'Storage is full':'Could not read '+f.name)}}
-  toast(n+' videos added');navigator.storage?.persist?.();feed();lib();
+  toast(`${n} added`+(skip?`, ${skip} left out by the import filter`:''));navigator.storage?.persist?.();feed();lib();
 }
 
 /* For You ranking: likes, watch time, source taste, freshness, a bit of chance */
@@ -54,7 +60,7 @@ function stop(c){
 function clip(v){
   const vid=el('video',{playsInline:true,preload:'none'}),bar=el('div',{className:'bar'}),c=el('article',{className:'clip',v},vid,bar);
   const like=btn('♥ Like',()=>{v.liked=!v.liked;like.classList.toggle('liked',v.liked);save(v)});like.classList.toggle('liked',v.liked);
-  const tag=btn(SRC[v.src],()=>{const k=Object.keys(SRC);v.src=k[(k.indexOf(v.src)+1)%4];v.why='set by you';tag.textContent=SRC[v.src];save(v);toast('Marked as '+SRC[v.src])});
+  const tag=btn(SRC[v.src],()=>{const k=Object.keys(SRC);v.src=k[(k.indexOf(v.src)+1)%k.length];v.why='set by you';tag.textContent=SRC[v.src];save(v);toast('Marked as '+SRC[v.src])});
   c.append(el('div',{className:'side'},like,btn('Share',()=>share(v)),tag,btn('Delete',async()=>{if(await del([v.id]))c.remove()})));
   if(cfg.info)c.append(el('div',{className:'info',textContent:v.name+'\n'+new Date(v.date).toLocaleDateString()+', '+v.why}));
   let last=0,timer;
@@ -67,7 +73,7 @@ function append(){$('#feed').append(...rank().map(clip))}
 function feed(){
   const f=$('#feed');[...f.children].forEach(c=>{if(c.v){stop(c);io.unobserve(c)}});f.replaceChildren();
   append();
-  if(!f.children.length)f.append(el('div',{className:'empty'},el('h1',{textContent:'Your feed is empty'}),el('p',{textContent:'Pick videos saved on this phone. They never leave it unless you share them.'}),btn('Add videos',()=>$('#pick').click())));
+  if(!f.children.length)f.append(el('div',{className:'empty'},el('h1',{textContent:'Your feed is empty'}),el('p',{textContent:'Pick videos saved on this phone. They never leave it unless you share them.'}),btn('Scan a folder',()=>scan()),btn('Pick videos',()=>$('#pick').click())));
 }
 
 /* One .reel file format for sharing, saving and backup */
@@ -107,7 +113,7 @@ function lib(){
   const cells=list.map(v=>{const t=el('video',{muted:true,preload:'metadata',blob:v.blob});thumbs.observe(t);
     const b=btn('',()=>{sel.has(v.id)?sel.delete(v.id):sel.add(v.id);b.classList.toggle('sel')},'cell'+(sel.has(v.id)?' sel':''));b.append(t,el('span',{textContent:SRC[v.src]}));return b});
   L.replaceChildren(el('h1',{textContent:'Library'}),el('p',{textContent:`${all.length} videos, ${(all.reduce((s,v)=>s+v.size,0)/1e6).toFixed(0)} MB`}),el('div',{className:'row'},...chips),
-    el('div',{className:'row'},btn('Share pack',need(async()=>{const f=pack(picked());if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]}).catch(()=>{});else download(f)})),btn('Save pack',need(()=>download(pack(picked())))),btn('Delete',need(()=>del([...sel]).then(ok=>ok&&feed())))),
+    el('div',{className:'row'},btn('Share pack',need(async()=>{const f=pack(picked());if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]}).catch(()=>{});else download(f)})),btn('Save pack',need(()=>download(pack(picked())))),btn('Select all',()=>{list.forEach(v=>sel.add(v.id));lib()}),btn('Delete',need(()=>del([...sel]).then(ok=>ok&&feed())))),
     el('div',{className:'grid'},...cells));
 }
 
@@ -116,9 +122,9 @@ function apply(){const s=document.documentElement.style;s.setProperty('--fit',cf
 function settings(){
   const row=(text,key,opts)=>{let i;
     if(opts){i=el('select',{},...Object.entries(opts).map(([value,textContent])=>el('option',{value,textContent})));i.value=cfg[key]}else i=el('input',{type:'checkbox',checked:cfg[key]});
-    i.onchange=()=>{cfg[key]=opts?i.value:i.checked;apply();feed()};return el('label',{},text,i)};
+    i.onchange=()=>{cfg[key]=opts?i.value:i.checked;apply();feed();liquid()};return el('label',{},text,i)};
   $('#set').replaceChildren(el('h1',{textContent:'Settings'}),
-    row('Start muted','mute'),row('Auto-scroll when a video ends','next'),row('Show file details','info'),row('Reduce motion','calm'),
+    row('Start muted','mute'),row('Auto-scroll when a video ends','next'),row('Show file details','info'),row('Reduce motion','calm'),row('WebGL liquid glass','webgl'),
     row('Video fit','fit',{cover:'Fill screen',contain:'Show whole video'}),row('Speed','speed',{'0.75':'0.75×','1':'1×','1.25':'1.25×','1.5':'1.5×','2':'2×'}),
     row('Feed variety','explore',{'0.2':'Favorites','1':'Balanced','4':'Surprise me'}),row('Feed shows','only',{all:'Everything',...SRC}),row('Glass blur','blur',{'6':'Light','18':'Medium','32':'Heavy'}),
     el('div',{className:'row'},btn('Back up everything',()=>all.length?download(pack(all)):toast('Nothing to back up yet')),btn('Restore a backup',()=>$('#pick').click()),btn('Reset taste',async()=>{for(const v of all){Object.assign(v,{liked:false,views:0,score:0,seen:0});await save(v)}feed();toast('Taste reset')}),btn('Update app',update),btn('Install app',install)));
@@ -134,15 +140,61 @@ let prompt_;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();prompt_=e;$('#install').hidden=false});
 addEventListener('appinstalled',()=>$('#install').hidden=true);
 function install(){if(prompt_){prompt_.prompt();prompt_=null;$('#install').hidden=true}else toast('Use the browser menu, then Add to Home screen')}
-$('#install').onclick=install;$('#add').onclick=()=>$('#pick').click();
+$('#install').onclick=install;$('#add').onclick=()=>$('#sheet').classList.toggle('on');
+$('#files').onclick=()=>$('#pick').click();$('#scan').onclick=()=>scan();$('#rescan').onclick=()=>scan(true);
+$('#only').value=cfg.take;$('#only').onchange=e=>{cfg.take=e.target.value;apply()};
+const VIDEO=/\.(mp4|mov|m4v|webm|mkv|3gp)$/i;
+$('#folder').onchange=e=>{add([...e.target.files].filter(f=>VIDEO.test(f.name))).then(()=>e.target.value='')};
+
+/* Folder scan. The folder handle is remembered for one-tap rescans. */
+async function dirStore(mode){const o=indexedDB.open('reelbox-dir',1);o.onupgradeneeded=()=>o.result.createObjectStore('d');return(await req(o)).transaction('d',mode).objectStore('d')}
+async function walk(dir,out){for await(const h of dir.values()){try{
+  if(h.kind==='directory'){if(!h.name.startsWith('.'))await walk(h,out)}
+  else if(VIDEO.test(h.name)){const f=await h.getFile();f.folder=dir.name;out.push(f)}}catch{}}return out}
+async function scan(again){
+  if(!window.showDirectoryPicker)return $('#folder').click();
+  try{
+    let h=again&&await req((await dirStore('readonly')).get('last'));
+    if(again&&!h)return toast('Scan a folder first');
+    if(!h)h=await showDirectoryPicker();else if(await h.requestPermission()!=='granted')return;
+    await req((await dirStore('readwrite')).put(h,'last'));
+    toast('Scanning '+h.name);const found=await walk(h,[]);
+    if(!found.length)return toast('No videos in that folder');
+    await add(found);
+  }catch(e){if(e.name!=='AbortError')toast('Could not open that folder. Try DCIM or Movies.')}
+}
+
+/* Liquid glass: the current video is mirrored behind the dock so the shader can refract it */
+let glass,starting,drawn;
+async function liquid(){
+  if(!cfg.webgl){glass?.destroy();glass=null;$('#dock').classList.remove('lg');return}
+  if(glass||starting||!window.LG)return;starting=true;
+  try{const nav=$('nav');nav.dataset.config=JSON.stringify({cornerRadius:32,blurAmount:.15,refraction:.8,chromAberration:.06,edgeHighlight:.12,specular:.2});
+    $('#dock').classList.add('lg');paint();glass=await LG.LiquidGlass.init({root:$('#dock'),glassElements:[nav]});drawn='';
+  }catch{$('#dock').classList.remove('lg')}starting=false;
+}
+function paint(){
+  const c=$('#bg'),r=$('#dock').getBoundingClientRect(),vids=[...document.querySelectorAll('.clip video[src]')],onFeed=!!$('[data-t=feed].on');
+  const key=[onFeed,r.width,$('#feed').scrollTop,...vids.map(v=>v.currentTime+':'+v.readyState)].join();
+  if(key===drawn)return;drawn=key;
+  if(c.width!==Math.round(r.width)){c.width=r.width;c.height=r.height}
+  const x=c.getContext('2d');x.fillStyle='#07080d';x.fillRect(0,0,c.width,c.height);
+  if(onFeed)for(const v of vids){const b=v.getBoundingClientRect();if(!v.videoWidth||b.bottom<r.top||b.top>r.bottom)continue;
+    const s=(cfg.fit==='cover'?Math.max:Math.min)(b.width/v.videoWidth,b.height/v.videoHeight),w=v.videoWidth*s,h=v.videoHeight*s;
+    x.save();x.beginPath();x.rect(b.left-r.left,b.top-r.top,b.width,b.height);x.clip();
+    x.drawImage(v,b.left-r.left+(b.width-w)/2,b.top-r.top+(b.height-h)/2,w,h);x.restore()}
+  glass?.markChanged(c);
+}
+(function loop(){if(glass)paint();requestAnimationFrame(loop)})();
 $('#pick').onchange=e=>{add([...e.target.files]).then(()=>e.target.value='')};
 document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
+  $('#sheet').classList.remove('on');
   document.querySelectorAll('[data-t]').forEach(x=>x.classList.toggle('on',x===b));
-  $('nav i').style.transform=`translateX(${[...b.parentNode.children].indexOf(b)-1}00%)`;
+  $('nav i').style.transform=`translateX(${[...document.querySelectorAll('nav button')].indexOf(b)}00%)`;
   for(const id of['lib','set'])$('#'+id).classList.toggle('on',b.dataset.t===id);
   if(b.dataset.t==='lib')lib();
   document.querySelectorAll('.clip').forEach(c=>{const v=c.querySelector('video');b.dataset.t!=='feed'?v.pause():c.on&&v.play().catch(()=>{})});
 });
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 const open=indexedDB.open('reelbox',1);open.onupgradeneeded=()=>open.result.createObjectStore('v',{keyPath:'id'});
-req(open).then(async d=>{db=d;all=await req(store('readonly').getAll());apply();settings();feed()});
+req(open).then(async d=>{db=d;all=await req(store('readonly').getAll());apply();settings();feed();liquid()});

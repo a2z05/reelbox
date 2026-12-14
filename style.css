@@ -31,3 +31,12 @@ select{background:#1a2038;border:0}input[type=checkbox]{width:22px;height:22px;a
 #toast.on{opacity:1;transform:none}
 .calm *{animation:none!important;transition:none!important}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+#dock{position:fixed;left:0;right:0;bottom:0;height:calc(90px + env(safe-area-inset-bottom));z-index:5;pointer-events:none}
+#dock nav{position:absolute;pointer-events:auto}
+#bg{position:absolute;inset:0;width:100%;height:100%;display:none}
+.lg #bg{display:block}
+.lg nav.glass{background:none;border-color:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.bar{bottom:calc(90px + env(safe-area-inset-bottom))}
+#sheet{position:fixed;left:16px;right:16px;bottom:calc(98px + env(safe-area-inset-bottom));max-width:420px;margin:auto;display:grid;padding:8px;border-radius:30px;z-index:7;opacity:0;visibility:hidden;transform:translateY(30px) scale(.94);transition:.35s var(--spring)}
+#sheet.on{opacity:1;visibility:visible;transform:none}#sheet button{padding:15px}

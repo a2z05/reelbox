@@ -6,7 +6,9 @@
 <section id="lib" class="page"></section>
 <section id="set" class="page"></section>
 <button id="install" class="glass" hidden>Install Reelbox</button>
-<nav class="glass"><i></i><button data-t="feed" class="on">For you</button><button data-t="lib">Library</button><button id="add">Add</button><button data-t="set">Settings</button></nav>
+<div id="dock"><canvas id="bg"></canvas><nav class="glass"><i></i><button data-t="feed" class="on">For you</button><button data-t="lib">Library</button><button id="add">Add</button><button data-t="set">Settings</button></nav></div>
+<div id="sheet" class="glass"><label>Import<select id="only"><option value="all">All videos</option><option value="social">TikTok and Instagram</option><option value="tiktok">TikTok only</option><option value="instagram">Instagram only</option><option value="camera">Camera only</option></select></label><button id="scan">Scan a folder</button><button id="rescan">Rescan last folder</button><button id="files">Pick videos</button></div>
+<input id="folder" type="file" webkitdirectory multiple hidden>
 <div id="toast" class="glass"></div>
 <input id="pick" type="file" multiple hidden accept=".mp4,.mov,.m4v,.webm,.mkv,.3gp,.reel">
-<script src="app.js"></script></body></html>
+<script src="liquidglass.js"></script><script src="app.js"></script></body></html>

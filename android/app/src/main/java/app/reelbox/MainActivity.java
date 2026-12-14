@@ -10,11 +10,13 @@ public class MainActivity extends Activity{
     web.setWebViewClient(new WebViewClient(){
       public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){Uri u=r.getUrl();if(!HOST.equals(u.getHost()))return null;
         try{String p=u.getPath().substring(1);if(p.isEmpty())p="index.html";
+          if(p.startsWith("thumb/")){java.io.ByteArrayOutputStream o=new java.io.ByteArrayOutputStream();getContentResolver().loadThumbnail(item(p.substring(6)),new android.util.Size(240,320),null).compress(android.graphics.Bitmap.CompressFormat.JPEG,75,o);return new WebResourceResponse("image/jpeg",null,new java.io.ByteArrayInputStream(o.toByteArray()));}
           if(p.startsWith("media/"))return new WebResourceResponse("video/mp4",null,getContentResolver().openInputStream(item(p.substring(6))));
           String m=p.endsWith(".js")?"text/javascript":p.endsWith(".css")?"text/css":p.endsWith(".html")?"text/html":p.endsWith(".woff2")?"font/woff2":p.endsWith(".svg")?"image/svg+xml":"application/octet-stream";
           return new WebResourceResponse(m,"utf-8",getAssets().open(p));}catch(Exception e){return new WebResourceResponse("text/plain","utf-8",null);}}
       public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){if(HOST.equals(r.getUrl().getHost()))return false;startActivity(new Intent(Intent.ACTION_VIEW,r.getUrl()));return true;}});
     web.setWebChromeClient(new WebChromeClient(){
+      public android.graphics.Bitmap getDefaultVideoPoster(){return android.graphics.Bitmap.createBitmap(1,1,android.graphics.Bitmap.Config.ARGB_8888);}
       public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams p){chooser=cb;
         startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),1);return true;}
       public boolean onJsPrompt(WebView v,String u,String m,String d,JsPromptResult r){return false;}});
@@ -22,9 +24,10 @@ public class MainActivity extends Activity{
   protected void onActivityResult(int q,int code,Intent d){if(chooser==null)return;Uri[] out=null;
     if(code==RESULT_OK&&d!=null){ClipData c=d.getClipData();if(c!=null){out=new Uri[c.getItemCount()];for(int i=0;i<out.length;i++)out[i]=c.getItemAt(i).getUri();}else out=new Uri[]{d.getData()};}
     chooser.onReceiveValue(out);chooser=null;}
+  public void onRequestPermissionsResult(int q,String[] p,int[] r){if(q==2&&!list().equals("denied"))web.evaluateJavascript("window.onAccess&&onAccess()",null);}
   Uri item(String id){return ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI,Long.parseLong(id));}
-  @JavascriptInterface public void ask(){requestPermissions(Build.VERSION.SDK_INT>=33?new String[]{perm(),"android.permission.POST_NOTIFICATIONS"}:new String[]{perm()},2);}
-  @JavascriptInterface public String list(){if(checkSelfPermission(perm())!=0)return "denied";JSONArray a=new JSONArray();
+  @JavascriptInterface public void ask(){requestPermissions(Build.VERSION.SDK_INT>=33?new String[]{perm(),"android.permission.POST_NOTIFICATIONS","android.permission.READ_MEDIA_VISUAL_USER_SELECTED"}:new String[]{perm()},2);}
+  @JavascriptInterface public String list(){if(checkSelfPermission(perm())!=0&&(Build.VERSION.SDK_INT<34||checkSelfPermission("android.permission.READ_MEDIA_VISUAL_USER_SELECTED")!=0))return "denied";JSONArray a=new JSONArray();
     try(Cursor c=getContentResolver().query(Media.EXTERNAL_CONTENT_URI,new String[]{"_id","_display_name","relative_path","date_modified","_size"},null,null,"date_added DESC")){
       while(c!=null&&c.moveToNext())a.put(new JSONObject().put("id",c.getString(0)).put("name",c.getString(1)).put("path",c.getString(2)).put("date",c.getLong(3)*1000).put("size",c.getLong(4)));}catch(Exception e){}
     return a.toString();}

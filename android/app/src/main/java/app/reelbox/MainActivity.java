@@ -1,5 +1,5 @@
 package app.reelbox;
-import android.app.Activity;import android.content.*;import android.database.Cursor;import android.net.Uri;import android.os.*;import android.provider.MediaStore.Video.Media;import android.webkit.*;
+import android.app.Activity;import android.content.*;import android.database.Cursor;import android.net.Uri;import android.content.pm.PackageInstaller;import android.os.*;import android.provider.MediaStore.Video.Media;import android.webkit.*;
 import org.json.*;
 public class MainActivity extends Activity{
   static final String HOST="app.reelbox";WebView web;ValueCallback<Uri[]> chooser;
@@ -23,10 +23,29 @@ public class MainActivity extends Activity{
     if(code==RESULT_OK&&d!=null){ClipData c=d.getClipData();if(c!=null){out=new Uri[c.getItemCount()];for(int i=0;i<out.length;i++)out[i]=c.getItemAt(i).getUri();}else out=new Uri[]{d.getData()};}
     chooser.onReceiveValue(out);chooser=null;}
   Uri item(String id){return ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI,Long.parseLong(id));}
-  @JavascriptInterface public void ask(){requestPermissions(new String[]{perm()},2);}
+  @JavascriptInterface public void ask(){requestPermissions(Build.VERSION.SDK_INT>=33?new String[]{perm(),"android.permission.POST_NOTIFICATIONS"}:new String[]{perm()},2);}
   @JavascriptInterface public String list(){if(checkSelfPermission(perm())!=0)return "denied";JSONArray a=new JSONArray();
     try(Cursor c=getContentResolver().query(Media.EXTERNAL_CONTENT_URI,new String[]{"_id","_display_name","relative_path","date_modified","_size"},null,null,"date_added DESC")){
       while(c!=null&&c.moveToNext())a.put(new JSONObject().put("id",c.getString(0)).put("name",c.getString(1)).put("path",c.getString(2)).put("date",c.getLong(3)*1000).put("size",c.getLong(4)));}catch(Exception e){}
     return a.toString();}
   @JavascriptInterface public void share(String id){startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("video/*").putExtra(Intent.EXTRA_STREAM,item(id)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Share"));}
+  @JavascriptInterface public void progress(int done,int total){Intent i=new Intent(this,Keep.class);
+    if(done==0){Keep.total=total;startForegroundService(i);return;}
+    android.app.NotificationManager n=getSystemService(android.app.NotificationManager.class);
+    if(done<total)n.notify(1,Keep.note(this,"Importing "+done+" of "+total,done,total));else{stopService(i);n.notify(2,Keep.note(this,"Imported "+total+" videos",0,0));}}
+  void say(String m){runOnUiThread(()->android.widget.Toast.makeText(this,m,android.widget.Toast.LENGTH_LONG).show());}
+  java.net.HttpURLConnection open(String url,String token,String accept)throws Exception{java.net.HttpURLConnection c=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();
+    c.setRequestProperty("Accept",accept);if(!token.isEmpty())c.setRequestProperty("Authorization","Bearer "+token);c.setInstanceFollowRedirects(false);return c;}
+  @JavascriptInterface public void update(String token,boolean quiet){new Thread(()->{try{
+    java.net.HttpURLConnection c=open("https://api.github.com/repos/a2z05/reelbox/releases/latest",token,"application/vnd.github+json");
+    if(c.getResponseCode()!=200){if(!quiet)say("Update check failed. Check your GitHub token.");return;}
+    JSONObject j=new JSONObject(new java.util.Scanner(c.getInputStream(),"UTF-8").useDelimiter("\\A").next());
+    if(j.getString("tag_name").equals("v"+getPackageManager().getPackageInfo(getPackageName(),0).versionName)){if(!quiet)say("You have the latest version");return;}
+    say("Downloading update");c=open(j.getJSONArray("assets").getJSONObject(0).getString("url"),token,"application/octet-stream");
+    if(c.getResponseCode()==302)c=(java.net.HttpURLConnection)new java.net.URL(c.getHeaderField("Location")).openConnection();
+    PackageInstaller p=getPackageManager().getPackageInstaller();int id=p.createSession(new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL));
+    try(PackageInstaller.Session s=p.openSession(id)){try(java.io.InputStream in=c.getInputStream();java.io.OutputStream out=s.openWrite("apk",0,-1)){byte[] b=new byte[65536];for(int n;(n=in.read(b))>0;)out.write(b,0,n);s.fsync(out);}
+      s.commit(android.app.PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),android.app.PendingIntent.FLAG_UPDATE_CURRENT|android.app.PendingIntent.FLAG_MUTABLE).getIntentSender());}
+  }catch(Exception e){if(!quiet)say("Update failed");}}).start();}
+  protected void onNewIntent(Intent i){super.onNewIntent(i);if(i.getIntExtra(PackageInstaller.EXTRA_STATUS,1)==PackageInstaller.STATUS_PENDING_USER_ACTION)startActivity((Intent)i.getParcelableExtra(Intent.EXTRA_INTENT));}
 }

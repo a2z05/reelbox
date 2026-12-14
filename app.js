@@ -1,6 +1,7 @@
 const $=s=>document.querySelector(s),ASSETS=['./','index.html','style.css','app.js','font.woff2','dot.woff2','liquidglass.js','manifest.json','icon-192.png','icon-512.png'];
 const SRC={tiktok:'TikTok',instagram:'Instagram',camera:'Camera',friend:'Friend',other:'Other'};
 const cfg=Object.assign({mute:true,next:false,fit:'cover',speed:'1',explore:'1',only:'all',blur:'18',info:true,take:'all',calm:false,webgl:true},JSON.parse(localStorage.cfg||'{}'));
+if(!cfg.wholeSet){cfg.fit='contain';cfg.wholeSet=true}
 let db,all=[],sel=new Set(),filter='all';
 const store=m=>db.transaction('v',m).objectStore('v');
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
@@ -57,11 +58,11 @@ function play(c){
   if(c===$('#feed').lastChild&&all.length>1)append();
 }
 function stop(c){
-  const vid=c.querySelector('video');if(!c.on)return;c.on=false;vid.pause();
+  const vid=c.querySelector('video');if(!c.on)return;c.on=false;vid.pause();if(c.classList.contains('wide'))setWide(c,false);
   c.v.views++;c.v.score+=c.max;c.v.seen=Date.now();if(all.includes(c.v))save(c.v);
   URL.revokeObjectURL(vid.src);vid.removeAttribute('src');vid.load();
 }
-const ICON={"like": "M12 20S3 15 3 8.5A4.5 4.5 0 0 1 12 6a4.5 4.5 0 0 1 9 2.500C21 15 12 20 12 20z", "share": "M14 5l7 7-7 7v-4c-6 0-9 2-11 5 0-7 4-11 11-11z", "tag": "M3 3h8l10 10-8 8L3 11zM7.500 7.500h.01", "trash": "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13", "vol": "M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6"};
+const ICON={"wide": "M3 7h18v10H3zM9 3h6M9 21h6", "like": "M12 20S3 15 3 8.5A4.5 4.5 0 0 1 12 6a4.5 4.5 0 0 1 9 2.500C21 15 12 20 12 20z", "share": "M14 5l7 7-7 7v-4c-6 0-9 2-11 5 0-7 4-11 11-11z", "tag": "M3 3h8l10 10-8 8L3 11zM7.500 7.500h.01", "trash": "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13", "vol": "M4 9h4l5-4v14l-5-4H4zM17 9a4 4 0 0 1 0 6"};
 const act=(icon,text,f)=>el('button',{innerHTML:`<svg viewBox="0 0 24 24"><path d="${ICON[icon]}"/></svg>${text}`,onclick:f});
 function clip(v){
   const vid=el('video',{playsInline:true,preload:'none'}),bar=el('div',{className:'bar'}),c=el('article',{className:'clip',v},vid,bar);
@@ -78,7 +79,13 @@ function clip(v){
   vid.onclick=()=>{if(held)return;const now=Date.now();if(now-last<280){clearTimeout(timer);if(!v.liked)like.click();const h=el('div',{className:'heart',textContent:'♥',onanimationend:()=>h.remove()});c.append(h)}else timer=setTimeout(()=>vid.paused?vid.play():vid.pause(),280);last=now};
   vid.ontimeupdate=()=>{const p=vid.currentTime/vid.duration||0;c.max=Math.max(c.max,p);bar.style.transform=`scaleX(${p})`};
   vid.onended=()=>c.nextSibling?.scrollIntoView({behavior:'smooth'});
+  const wide=act('wide','Sideways',()=>setWide(c,!c.classList.contains('wide')));wide.hidden=true;
+  c.querySelector('.side').prepend(wide);vid.onloadedmetadata=()=>wide.hidden=vid.videoWidth<=vid.videoHeight;
   io.observe(c);return c;
+}
+function setWide(c,on){
+  const vid=c.querySelector('video');c.classList.toggle('wide',on);document.body.classList.toggle('wide',on);
+  vid.style.width=on?c.clientHeight+'px':'';vid.style.height=on?c.clientWidth+'px':'';
 }
 function append(){$('#feed').append(...rank().map(clip))}
 function feed(){

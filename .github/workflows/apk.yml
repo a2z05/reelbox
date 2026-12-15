@@ -11,7 +11,11 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.14.3' }
+        with: { gradle-version: '9.6.0' }
+      - name: Install Android 37.1 platform
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" || true
       - name: Remove old Java sources
         run: rm -f android/app/src/main/java/app/reelbox/*.java
       - run: gradle -p android testDebugUnitTest
@@ -22,7 +26,11 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.14.3' }
+        with: { gradle-version: '9.6.0' }
+      - name: Install Android 37.1 platform
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" || true
       - name: Remove old Java sources
         run: rm -f android/app/src/main/java/app/reelbox/*.java
       - name: Restore signing key

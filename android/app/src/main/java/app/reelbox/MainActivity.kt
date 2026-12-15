@@ -88,8 +88,9 @@ class MainActivity : ComponentActivity() {
         asking = true
         val builder = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Reelsbox")
         if (Build.VERSION.SDK_INT >= 30) {
-            val kinds = android.hardware.biometrics.BiometricManager.Authenticators
-            builder.setAllowedAuthenticators(kinds.BIOMETRIC_WEAK or kinds.DEVICE_CREDENTIAL)
+            builder.setAllowedAuthenticators(
+                android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                    android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
         } else {
             @Suppress("DEPRECATION") builder.setDeviceCredentialAllowed(true)
         }
@@ -124,12 +125,13 @@ class MainActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     private fun handleShare(intent: Intent?) {
-        val uris: List<Uri> = when (intent?.action) {
-            Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
-            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: emptyList()
+        val shared = intent ?: return
+        val uris: List<Uri> = when (shared.action) {
+            Intent.ACTION_SEND -> listOfNotNull(shared.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+            Intent.ACTION_SEND_MULTIPLE -> shared.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: emptyList()
             else -> return
         }
-        intent?.action = null
+        shared.action = null
         say("Adding ${uris.size} videos")
         Thread { val n = store.importShared(uris); runOnUiThread { say("$n added") } }.start()
     }

@@ -141,8 +141,8 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
                     store.save()
                 }
             }
-            LaunchedEffect(activity.visible, paused, more, collect, pager.settledPage) {
-                player.playWhenReady = (activity.visible || store.get("background", "false") == "true") && !paused && more == null && collect == null
+            LaunchedEffect(activity.inForeground, paused, more, collect, pager.settledPage) {
+                player.playWhenReady = (activity.inForeground || store.get("background", "false") == "true") && !paused && more == null && collect == null
             }
 
             VerticalPager(pager, Modifier.fillMaxSize()) { page ->

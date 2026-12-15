@@ -60,9 +60,9 @@ import java.text.DateFormat
 import java.util.Date
 
 class MainActivity : ComponentActivity() {
-    var visible by mutableStateOf(true)
-    override fun onStart() { super.onStart(); visible = true }
-    override fun onStop() { visible = false; if (store.get("lock", "false") == "true") locked = true; super.onStop() }
+    var inForeground by mutableStateOf(true)
+    override fun onStart() { super.onStart(); inForeground = true }
+    override fun onStop() { inForeground = false; if (store.get("lock", "false") == "true") locked = true; super.onStop() }
 
     fun say(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
         applyOrientation()
         if (store.get("background", "false") == "true") keepAlive(true)
         if (store.get("lock", "false") == "true") locked = true
-        setContent { Theme(store) { if (locked) LockScreen(visible) { authenticate() } else App(store, this) } }
+        setContent { Theme(store) { if (locked) LockScreen(inForeground) { authenticate() } else App(store, this) } }
         if (savedInstanceState == null) update(this, true, ::say)
     }
 

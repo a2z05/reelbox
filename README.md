@@ -84,7 +84,7 @@ the way of the add button, and the library and settings lists leave room at the 
 
 ## Install
 
-Download `reelbox.apk` from [Releases](../../releases/latest). Requires Android 10 (API 29) or newer.
+Download `reelbox-6.N.apk` from [Releases](../../releases/latest). Requires Android 10 (API 29) or newer.
 
 ## Build
 

@@ -40,6 +40,6 @@ jobs:
           echo "$KEY_B64" | base64 -d > android/key.p12
       - env: { KEY_PASS: '${{ secrets.KEY_PASS }}' }
         run: gradle -p android assembleDebug -Pvc=${{ github.run_number }}
-      - run: cp android/app/build/outputs/apk/debug/app-debug.apk reelbox.apk
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk reelbox-6.${{ github.run_number }}.apk
       - uses: softprops/action-gh-release@v2
-        with: { tag_name: 'v6.${{ github.run_number }}', files: reelbox.apk }
+        with: { tag_name: 'v6.${{ github.run_number }}', files: 'reelbox-6.${{ github.run_number }}.apk' }

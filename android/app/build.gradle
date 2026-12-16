@@ -26,6 +26,13 @@ android {
       keyPassword = System.getenv('KEY_PASS')
     }
   }
+  /* Compress native libraries and let the installer extract them. Uncompressed libraries fail
+     with "Failed to extract native libraries, res=-2" on some OEM package installers. */
+  packaging {
+    jniLibs {
+      useLegacyPackaging = true
+    }
+  }
   buildFeatures { compose = true }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17

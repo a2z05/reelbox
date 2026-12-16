@@ -13,8 +13,12 @@ fun update(activity: Activity, quiet: Boolean, say: (String) -> Unit) = Thread {
     fun tell(m: String) = activity.runOnUiThread { say(m) }
     try {
         val json = JSONObject(URL("https://api.github.com/repos/a2z05/reelbox/releases/latest").readText())
-        val current = "v" + activity.packageManager.getPackageInfo(activity.packageName, 0).versionName
-        if (json.getString("tag_name") == current) {
+        val tag = json.getString("tag_name")
+        /* v6.N maps to versionCode N. Only a strictly newer release is installed, so a renamed or
+           mismatched tag can never make every launch download and reinstall in a loop. */
+        val latest = tag.removePrefix("v").substringAfterLast('.').toLongOrNull()
+        val current = activity.packageManager.getPackageInfo(activity.packageName, 0).longVersionCode
+        if (latest == null || latest <= current) {
             if (!quiet) tell("You have the latest version")
         } else {
             tell("Downloading update")

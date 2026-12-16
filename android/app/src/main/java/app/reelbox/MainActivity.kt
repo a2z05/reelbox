@@ -69,6 +69,11 @@ class MainActivity : ComponentActivity() {
 
     fun say(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
+    /* Second way in when the biometric prompt is unavailable or gives up */
+    private val confirm = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == android.app.Activity.RESULT_OK) locked = false
+    }
+
     lateinit var store: Store
     lateinit var smart: Smart
     var locked by mutableStateOf(false)
@@ -89,6 +94,9 @@ class MainActivity : ComponentActivity() {
 
     fun authenticate() {
         if (asking) return
+        /* nothing on the phone to verify against, so a lock would only lock the owner out */
+        val keyguard = getSystemService(android.app.KeyguardManager::class.java)
+        if (keyguard == null || !keyguard.isDeviceSecure) { locked = false; return }
         asking = true
         val builder = android.hardware.biometrics.BiometricPrompt.Builder(this).setTitle("Reelsbox")
         if (Build.VERSION.SDK_INT >= 30) {
@@ -104,10 +112,27 @@ class MainActivity : ComponentActivity() {
         })
     }
 
+    @Suppress("DEPRECATION")
+    fun confirmCredential() {
+        val keyguard = getSystemService(android.app.KeyguardManager::class.java)
+        val intent = keyguard?.createConfirmDeviceCredentialIntent("Reelsbox", "Unlock Reelsbox")
+        if (intent == null) locked = false else confirm.launch(intent)
+    }
+
     override fun onDestroy() { stopService(Intent(this, KeepAlive::class.java)); super.onDestroy() }
+
+    /* Recovery from the guard's reset button: back to the stock look, videos and likes untouched */
+    fun resetLook() {
+        Guard.RESET_KEYS.forEach { store.settings.remove(it) }
+        store.set("setup", "done")
+        locked = false
+        Guard.clear(this)
+        recreate()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Guard.install(applicationContext)
         enableEdgeToEdge()
         store = Store(applicationContext)
         smart = Smart(applicationContext)
@@ -116,13 +141,14 @@ class MainActivity : ComponentActivity() {
         applyOrientation()
         if (store.get("background", "false") == "true") keepAlive(true)
         if (store.get("lock", "false") == "true") locked = true
-        setContent { Theme(store) { if (locked) LockScreen(inForeground) { authenticate() } else App(store, this) } }
+        setContent { Theme(store) { if (locked) LockScreen(inForeground, { authenticate() }, { confirmCredential() }) else App(store, this) } }
+        Guard.watch(this)
+        Guard.check(this)
         if (savedInstanceState == null) update(this, true, ::say)
         if (store.get("autoLink", "true") == "true" && store.folders.isNotEmpty()) Thread {
             val fresh = store.newInFolders()
             if (fresh.isNotEmpty()) runOnUiThread { store.add(fresh); say("${fresh.size} new videos added") }
         }.start()
-        if (smart.installed) smart.start(store)
     }
 
     @Suppress("DEPRECATION")
@@ -205,6 +231,12 @@ fun App(store: Store, activity: MainActivity) {
     var backPressed by remember { mutableLongStateOf(0L) }
     var splash by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { Guard.frame() }
+    /* the AI models are large, so they load once the first frames are on screen instead of fighting the start */
+    LaunchedEffect(Unit) {
+        delay(2500)
+        if (activity.smart.installed) activity.smart.start(store)
+    }
 
     fun openImport() = scope.launch {
         val list = withContext(Dispatchers.IO) { store.phoneVideos().filter { !store.has(it.first.name, it.first.size) } }
@@ -348,12 +380,15 @@ fun isTikTok(activity: MainActivity, uri: Uri): Boolean = runCatching {
 }.getOrDefault(false)
 
 @Composable
-fun LockScreen(visible: Boolean, ask: () -> Unit) {
+fun LockScreen(visible: Boolean, ask: () -> Unit, pin: () -> Unit) {
     LaunchedEffect(visible) { if (visible) ask() }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), Arrangement.Center, Alignment.CenterHorizontally) {
-        Icon(Icons.Filled.Lock, null, Modifier.size(48.dp))
-        Text("Reelsbox is locked", Modifier.padding(16.dp))
-        Button(ask) { Text("Unlock") }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+            Icon(Icons.Filled.Lock, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
+            Text("Reelsbox is locked", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+            Button(ask) { Text("Unlock") }
+            TextButton(pin) { Text("Use device PIN") }
+        }
     }
 }
 

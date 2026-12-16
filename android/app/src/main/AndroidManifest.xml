@@ -14,4 +14,5 @@
 <intent-filter><action android:name="android.intent.action.SEND"/><action android:name="android.intent.action.SEND_MULTIPLE"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="video/*"/></intent-filter>
 </activity>
 <service android:name=".KeepAlive" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+<activity android:name=".ProblemActivity" android:exported="false" android:process=":crash" android:label="Reelsbox" android:theme="@style/App" android:excludeFromRecents="true" android:taskAffinity="app.reelbox.problem"/>
 </application></manifest>

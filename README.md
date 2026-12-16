@@ -131,11 +131,24 @@ android/app/src/main/java/app/reelbox/
   Smart.kt          on-device CLIP indexing and smart search
   Tags.kt           tag editing, renaming, merging
   Polish.kt         launch splash and thumbnail skeleton
+  Guard.kt          crash and stalled-start reporting, reset look
+  ProblemActivity.kt plain-Android problem screen, in its own process
   Fun.kt            empty-state lines and the search easter egg
   Wizard.kt         first-run setup
   Update.kt         GitHub Releases update check
   KeepAlive.kt      background playback service
 ```
+
+## When something goes wrong
+
+The app never leaves you on a black screen. An uncaught error or a start that never reaches its first
+frame opens a plain **problem screen** instead, with the details, a *Copy details* button, *Restart*
+and *Reset look and start*. The look reset clears only the theme, mode, text size and lock settings —
+videos, likes, tags and collections are untouched. If the phone killed the app before that screen
+could appear, the next launch offers the same report.
+
+The models behind smart tags now load a couple of seconds after the first frame, so a large AI model
+can no longer fight the interface for memory or CPU while the app is starting.
 
 ## Privacy
 

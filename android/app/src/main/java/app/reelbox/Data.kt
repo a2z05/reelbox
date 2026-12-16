@@ -187,16 +187,7 @@ class Store(private val context: Context) {
             if (v.seen > 0) s -= 3 * exp((v.seen - now) / 4.32e7)
             v to s
         }.sortedByDescending { it.second }.map { it.first }
-        /* keep three of the same source from running back to back */
-        val out = ArrayList<Video>(scored.size)
-        val left = scored.toMutableList()
-        while (left.isNotEmpty()) {
-            val n = out.size
-            val blocked = if (n >= 2 && out[n - 1].source == out[n - 2].source) out[n - 1].source else null
-            val pick = left.indexOfFirst { it.source != blocked }.let { if (it < 0) 0 else it }
-            out.add(left.removeAt(pick))
-        }
-        return out
+        return spread(scored)
     }
 
     /* Videos shared into the app from other apps are copied into Movies/Reelsbox */
@@ -306,6 +297,23 @@ class Store(private val context: Context) {
         revision++; save()
         return added
     }
+}
+
+/* Keeps three of the same source from running back to back. One pass over per-source buckets,
+   so a large library does not turn this into main-thread work. */
+fun spread(scored: List<Video>): List<Video> {
+    val buckets = LinkedHashMap<String, ArrayDeque<Video>>()
+    scored.forEach { v -> buckets.getOrPut(v.source) { ArrayDeque() }.addLast(v) }
+    val out = ArrayList<Video>(scored.size)
+    var blocked: String? = null
+    while (out.size < scored.size) {
+        val source = buckets.entries.firstOrNull { it.value.isNotEmpty() && it.key != blocked }?.key
+            ?: buckets.entries.firstOrNull { it.value.isNotEmpty() }?.key ?: break
+        out.add(buckets.getValue(source).removeFirst())
+        val n = out.size
+        blocked = if (n >= 2 && out[n - 1].source == out[n - 2].source) out[n - 1].source else null
+    }
+    return out
 }
 
 val mediaPermissions: Array<String> = when {

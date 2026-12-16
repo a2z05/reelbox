@@ -28,6 +28,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -56,13 +61,14 @@ fun mediaFor(activity: MainActivity, v: Video): MediaItem {
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
-fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom: Dp) {
+fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom: Dp, design: Design) {
     var feed by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     val queue = remember(feed, store.revision) { mutableStateListOf<Video>().apply { addAll(store.rank(feed)) } }
     var more by remember { mutableStateOf<Video?>(null) }
     var collect by remember { mutableStateOf<Video?>(null) }
     var subTarget by remember { mutableStateOf<Video?>(null) }
+    var tagFor by remember { mutableStateOf<Video?>(null) }
     fun tint(on: Boolean) = Color.White.copy(alpha = if (on) 1f else .5f)
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -141,33 +147,25 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
                     store.save()
                 }
             }
-            LaunchedEffect(activity.inForeground, paused, more, collect, pager.settledPage) {
-                player.playWhenReady = (activity.inForeground || store.get("background", "false") == "true") && !paused && more == null && collect == null
+            LaunchedEffect(activity.inForeground, paused, more, collect, tagFor, pager.settledPage) {
+                player.playWhenReady = (activity.inForeground || store.get("background", "false") == "true") && !paused && more == null && collect == null && tagFor == null
             }
 
             VerticalPager(pager, Modifier.fillMaxSize()) { page ->
-                Clip(store, activity, queue[page], player, page == pager.settledPage, position, bottom,
-                    onPause = { paused = !paused }, onMore = { more = queue[page] })
+                Clip(store, activity, queue[page], player, page == pager.settledPage, position, bottom, design,
+                    onPause = { paused = !paused }, onMore = { more = queue[page] }, onTag = { feed = "t:$it" })
             }
-            more?.let { v -> MoreSheet(store, v, player, { more = null }, { subTarget = v; subtitles.launch(arrayOf("*/*")) }, { collect = v }) }
+            more?.let { v -> MoreSheet(store, v, player, { more = null }, { subTarget = v; subtitles.launch(arrayOf("*/*")) }, { collect = v }, { tagFor = v }) }
             collect?.let { v -> CollectionDialog(store, listOf(v.id)) { collect = null } }
+            tagFor?.let { v -> TagDialog(store, v) { tagFor = null } }
         }
-        Row(Modifier.align(Alignment.TopCenter).padding(top = top), verticalAlignment = Alignment.CenterVertically) {
-            TextButton({ feed = "" }) { Text("For you", color = tint(feed.isEmpty())) }
-            TextButton({ feed = "liked" }) { Text("Liked", color = tint(feed == "liked")) }
-            if (store.collections.isNotEmpty()) Box {
-                TextButton({ menu = true }) { Text(if (feed.startsWith("c:")) feed.drop(2) else "Collections", color = tint(feed.startsWith("c:"))) }
-                DropdownMenu(menu, { menu = false }) {
-                    store.collections.keys.toList().forEach { name -> DropdownMenuItem({ Text(name) }, { feed = "c:$name"; menu = false }) }
-                }
-            }
-        }
+        FeedTop(design, feed, { feed = it }, store, add, top)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoreSheet(store: Store, v: Video, player: ExoPlayer, close: () -> Unit, addSubtitles: () -> Unit, collect: () -> Unit) {
+fun MoreSheet(store: Store, v: Video, player: ExoPlayer, close: () -> Unit, addSubtitles: () -> Unit, collect: () -> Unit, tags: () -> Unit) {
     var speed by remember { mutableFloatStateOf(player.playbackParameters.speed) }
     ModalBottomSheet(close) {
         LazyColumn {
@@ -184,6 +182,7 @@ fun MoreSheet(store: Store, v: Video, player: ExoPlayer, close: () -> Unit, addS
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(SOURCES.size) { i -> FilterChip(v.source == SOURCES[i], { v.source = SOURCES[i]; store.save() }, { Text(SOURCES[i]) }) }
                 }
+                ListItem({ Text("Tags") }, Modifier.clickable { close(); tags() }, supportingContent = { Text((v.tags + v.aiTags).joinToString(" ") { "#$it" }.ifEmpty { "Add tags to find this video later" }) }, leadingContent = { Icon(Icons.Filled.Edit, null) })
                 ListItem({ Text("Add to collection") }, Modifier.clickable { close(); collect() }, leadingContent = { Icon(Icons.Filled.Add, null) })
                 ListItem({ Text("Add subtitles") }, Modifier.clickable { addSubtitles() }, supportingContent = { Text("An .srt or .vtt file") }, leadingContent = { Icon(Icons.Filled.Subtitles, null) })
                 ListItem({ Text(if (v.hidden) "Show in feed" else "Hide from feed") }, Modifier.clickable { v.hidden = !v.hidden; store.save(); store.revision++; close() },
@@ -198,7 +197,7 @@ fun MoreSheet(store: Store, v: Video, player: ExoPlayer, close: () -> Unit, addS
 fun clock(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
 
 @Composable
-fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, active: Boolean, position: Float, bottom: Dp, onPause: () -> Unit, onMore: () -> Unit) {
+fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, active: Boolean, position: Float, bottom: Dp, design: Design, onPause: () -> Unit, onMore: () -> Unit, onTag: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val heart = remember { Animatable(0f) }
     val haptic = LocalHapticFeedback.current
@@ -241,20 +240,89 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
                 },
                 onPress = { tryAwaitRelease(); player.setPlaybackSpeed(store.get("speed", "1").toFloat()) })
         })
-        if (heart.value > 0f) Icon(Icons.Filled.Favorite, null, Modifier.align(Alignment.Center).size(120.dp).scale(heart.value), tint = Color(0xFFFF4867))
+        if (heart.value > 0f) Icon(Icons.Filled.Favorite, null, Modifier.align(Alignment.Center).size(120.dp).scale(heart.value), tint = design.like)
 
         Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 48.dp + bottom), Arrangement.spacedBy(8.dp)) {
-            Action(if (video.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (video.liked) "Unlike" else "Like", if (video.liked) Color(0xFFFF4867) else Color.White) { like(!video.liked); buzz() }
-            Action(Icons.Filled.Share, "Share") { send(activity, video.uri, "video/*") }
+            Action(if (video.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (video.liked) "Unlike" else "Like", if (video.liked) design.like else Color.White) { like(!video.liked); buzz() }
+            Action(if (design.feed == FeedStyle.Instagram) Icons.AutoMirrored.Filled.Send else Icons.Filled.Share, "Share") { send(activity, video.uri, "video/*") }
             Action(Icons.Filled.MoreVert, "More") { onMore() }
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = bottom)) {
-            Row(Modifier.padding(start = 16.dp, end = 80.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(video.source, Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (active && player.duration > 0) Text("${clock((position * player.duration).toLong())} / ${clock(player.duration)}", color = Color.White.copy(alpha = .8f), style = MaterialTheme.typography.labelMedium)
+            val shownTags = (video.tags + video.aiTags).take(4)
+            if (shownTags.isNotEmpty()) Row(Modifier.padding(start = 16.dp, end = 80.dp, bottom = 4.dp), Arrangement.spacedBy(10.dp)) {
+                shownTags.forEach { t -> Text("#$t", Modifier.clickable { onTag(t) }, color = Color.White.copy(alpha = if (t in video.tags) 1f else .65f), style = MaterialTheme.typography.labelLarge) }
             }
-            Slider(if (active) position else 0f, { if (player.duration > 0) player.seekTo((it * player.duration).toLong()) },
-                Modifier.padding(horizontal = 8.dp).height(32.dp).semantics { contentDescription = "Seek" })
+            Caption(design, video, active, position, player)
+            Box(Modifier.fillMaxWidth()) {
+                if (design.expressive) LinearWavyProgressIndicator(progress = { if (active) position else 0f },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).align(Alignment.Center), color = Color.White, trackColor = Color.White.copy(alpha = .3f))
+                Slider(if (active) position else 0f, { if (player.duration > 0) player.seekTo((it * player.duration).toLong()) },
+                    Modifier.padding(horizontal = 8.dp).height(32.dp).semantics { contentDescription = "Seek" },
+                    colors = if (design.expressive) SliderDefaults.colors(thumbColor = Color.Transparent, activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent) else SliderDefaults.colors())
+            }
+        }
+    }
+}
+
+@Composable
+fun Caption(design: Design, video: Video, active: Boolean, position: Float, player: ExoPlayer) {
+    val time = if (active && player.duration > 0) "${clock((position * player.duration).toLong())} / ${clock(player.duration)}" else ""
+    val title = video.name.substringBeforeLast('.')
+    when (design.feed) {
+        FeedStyle.TikTok -> Column(Modifier.padding(start = 16.dp, end = 80.dp)) {
+            Text("@" + video.source.lowercase().replace(" ", ""), color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Text(title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            Text(time, color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.labelMedium)
+        }
+        FeedStyle.Instagram -> Row(Modifier.padding(start = 16.dp, end = 80.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = .25f)), Alignment.Center) { Text(video.source.take(1), color = Color.White, fontWeight = FontWeight.Bold) }
+            Column(Modifier.padding(start = 10.dp)) {
+                Text(video.source, color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text(title, color = Color.White.copy(alpha = .85f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        FeedStyle.Standard -> Row(Modifier.padding(start = 16.dp, end = 80.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(video.source, Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(time, color = Color.White.copy(alpha = .8f), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+fun BoxScope.FeedTop(design: Design, feed: String, setFeed: (String) -> Unit, store: Store, add: () -> Unit, top: Dp) {
+    var menu by remember { mutableStateOf(false) }
+    fun tint(on: Boolean) = Color.White.copy(alpha = if (on) 1f else .55f)
+    val options = listOf("" to "For you", "liked" to "Liked") + store.collections.keys.map { "c:$it" to it } + (if (feed.startsWith("t:")) listOf(feed to "#" + feed.drop(2)) else emptyList())
+    when (design.feed) {
+        FeedStyle.Instagram -> Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(top = top, start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                Row(Modifier.clickable { menu = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (feed.isEmpty()) "Reels" else options.find { it.first == feed }?.second ?: "Reels", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 24.sp)
+                    Icon(Icons.Filled.KeyboardArrowDown, null, tint = Color.White)
+                }
+                DropdownMenu(menu, { menu = false }) { options.forEach { (k, name) -> DropdownMenuItem({ Text(name) }, { setFeed(k); menu = false }) } }
+            }
+            Spacer(Modifier.weight(1f))
+            IconButton(add) { Icon(Icons.Filled.Add, "Add videos", tint = Color.White) }
+        }
+        FeedStyle.TikTok -> Row(Modifier.align(Alignment.TopCenter).padding(top = top), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
+            options.take(2).forEach { (k, name) ->
+                Column(Modifier.clickable { setFeed(k) }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(name, color = tint(feed == k), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Box(Modifier.padding(top = 4.dp).size(24.dp, 3.dp).background(if (feed == k) Color.White else Color.Transparent))
+                }
+            }
+            if (options.size > 2) Box {
+                Text("More", Modifier.clickable { menu = true }.padding(vertical = 10.dp), color = tint(feed.startsWith("c:") || feed.startsWith("t:")), fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                DropdownMenu(menu, { menu = false }) { options.drop(2).forEach { (k, name) -> DropdownMenuItem({ Text(name) }, { setFeed(k); menu = false }) } }
+            }
+        }
+        FeedStyle.Standard -> Row(Modifier.align(Alignment.TopCenter).padding(top = top), verticalAlignment = Alignment.CenterVertically) {
+            options.take(2).forEach { (k, name) -> TextButton({ setFeed(k) }) { Text(name, color = tint(feed == k)) } }
+            if (options.size > 2) Box {
+                TextButton({ menu = true }) { Text(options.find { it.first == feed && it.first.length > 1 && it.first != "liked" }?.second ?: "More", color = tint(feed.startsWith("c:") || feed.startsWith("t:"))) }
+                DropdownMenu(menu, { menu = false }) { options.drop(2).forEach { (k, name) -> DropdownMenuItem({ Text(name) }, { setFeed(k); menu = false }) } }
+            }
         }
     }
 }

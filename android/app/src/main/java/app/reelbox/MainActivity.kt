@@ -1,6 +1,7 @@
 package app.reelbox
 
 import android.content.Intent
+import android.media.MediaMetadataRetriever
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -67,6 +68,7 @@ class MainActivity : ComponentActivity() {
     fun say(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
     lateinit var store: Store
+    lateinit var smart: Smart
     var locked by mutableStateOf(false)
     private var asking = false
 
@@ -106,6 +108,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         store = Store(applicationContext)
+        smart = Smart(applicationContext)
         if (store.get("secure", "false") == "true") window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
         handleShare(intent)
         applyOrientation()
@@ -113,6 +116,11 @@ class MainActivity : ComponentActivity() {
         if (store.get("lock", "false") == "true") locked = true
         setContent { Theme(store) { if (locked) LockScreen(inForeground) { authenticate() } else App(store, this) } }
         if (savedInstanceState == null) update(this, true, ::say)
+        if (store.get("autoLink", "true") == "true" && store.folders.isNotEmpty()) Thread {
+            val fresh = store.newInFolders()
+            if (fresh.isNotEmpty()) runOnUiThread { store.add(fresh); say("${fresh.size} new videos added") }
+        }.start()
+        if (smart.installed) smart.start(store)
     }
 
     @Suppress("DEPRECATION")
@@ -149,7 +157,7 @@ fun Theme(store: Store, content: @Composable () -> Unit) {
     }
     val scale = when (store.get("textSize", "Default")) { "Small" -> .9f; "Large" -> 1.15f; "Huge" -> 1.3f; else -> 1f }
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * scale)) {
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * scale), LocalDesign provides design) {
         if (design.expressive) MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), shapes = design.shapes, typography = design.typography, content = content)
         else MaterialTheme(colorScheme = scheme, shapes = design.shapes, typography = design.typography, content = content)
     }
@@ -187,7 +195,7 @@ fun App(store: Store, activity: MainActivity) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         if (r.values.any { it }) openImport() else activity.say("Allow video access in Android settings")
     }
-    val add: () -> Unit = {
+    val addFromPhone: () -> Unit = {
         if (mediaPermissions.any { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) openImport()
         else permission.launch(mediaPermissions)
     }
@@ -203,6 +211,34 @@ fun App(store: Store, activity: MainActivity) {
         }
     }
 
+    var methods by remember { mutableStateOf(false) }
+    val linkFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching { activity.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            if (uri.toString() !in store.folders) { store.folders.add(uri.toString()); store.save() }
+            work("Scan") {
+                val found = withContext(Dispatchers.IO) { store.scanTree(uri).filter { !store.has(it.name, it.size) } }
+                if (found.isEmpty()) activity.say("No new videos in that folder")
+                else importing = found.map { it to Uri.decode(it.link).substringBeforeLast('/') }
+            }
+        }
+    }
+    val chooseFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) work("Scan") {
+            val found = withContext(Dispatchers.IO) {
+                uris.mapNotNull { u ->
+                    runCatching { activity.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    store.describe(u)
+                }.filter { !store.has(it.name, it.size) }
+            }
+            if (found.isEmpty()) activity.say("Those are already added") else importing = found.map { it to "Files" }
+        }
+    }
+    val add: () -> Unit = { methods = true }
+    var wizard by remember { mutableStateOf(store.get("setup", "") == "" && store.videos.isEmpty() && store.settings.isEmpty()) }
+    LaunchedEffect(store.get("setup", "")) { if (store.get("setup", "") == "show") wizard = true }
+    LaunchedEffect(store.revision) { if (activity.smart.ready && store.get("aiAuto", "true") == "true") activity.smart.indexAll(store) }
+
     BackHandler {
         if (tab != 0) tab = 0
         else if (System.currentTimeMillis() - backPressed < 2000) activity.finish()
@@ -215,13 +251,13 @@ fun App(store: Store, activity: MainActivity) {
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val ctx = Ctx(
         tab, if (design.nav == Nav.Header) 0.dp else status + (if (design.nav == Nav.Tabs) 48.dp else 0.dp),
-        when (design.nav) { Nav.Tabs, Nav.Header -> navInset; Nav.Floating -> navInset + 88.dp; else -> 0.dp }, busy.isNotEmpty(), design)
+        when (design.nav) { Nav.Tabs, Nav.Header -> navInset; Nav.Floating, Nav.Toolbar -> navInset + 88.dp; Nav.Dock -> navInset + 84.dp; else -> 0.dp }, busy.isNotEmpty(), design)
     /* movable, so switching design keeps the feed, scroll position and library state */
     val body = remember {
         movableContentOf { c: Ctx ->
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().then(if (c.design.dots && c.tab != 0) Modifier.dotGrid(MaterialTheme.colorScheme.onSurface.copy(alpha = .18f)) else Modifier)) {
                 when (c.tab) {
-                    0 -> Feed(store, activity, add, c.top, c.bottom)
+                    0 -> Feed(store, activity, add, c.top, c.bottom, c.design)
                     1 -> Box(Modifier.padding(top = c.top, bottom = c.bottom)) { Library(store, add, c.design) }
                     else -> Box(Modifier.padding(top = c.top, bottom = c.bottom)) {
                         SettingsScreen(store, activity, add, { backup = true }, { restore.launch(arrayOf("application/zip")) }, { picker = true })
@@ -234,7 +270,11 @@ fun App(store: Store, activity: MainActivity) {
             }
         }
     }
-    Shell(design, tab, { tab = it }) { body(ctx) }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        if (wizard) Wizard(store, activity, addFromPhone, { linkFolder.launch(null) }, { chooseFiles.launch(arrayOf("video/*")) }) { store.set("setup", "done"); wizard = false }
+        else Shell(design, tab, { tab = it }, add) { body(ctx) }
+    }
+    if (methods) AddMethods({ methods = false }, { methods = false; addFromPhone() }, { methods = false; linkFolder.launch(null) }, { methods = false; chooseFiles.launch(arrayOf("video/*")) })
     if (picker) DesignPicker(store) { picker = false }
 
     importing?.let { list ->
@@ -293,7 +333,13 @@ fun LockScreen(visible: Boolean, ask: () -> Unit) {
 fun Thumbnail(video: Video, modifier: Modifier, scale: ContentScale = ContentScale.Crop) {
     val context = LocalContext.current
     val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, video.id) {
-        value = withContext(Dispatchers.IO) { runCatching { context.contentResolver.loadThumbnail(video.uri, Size(360, 480), null).asImageBitmap() }.getOrNull() }
+        value = withContext(Dispatchers.IO) {
+            runCatching { context.contentResolver.loadThumbnail(video.uri, Size(360, 480), null).asImageBitmap() }.getOrNull()
+                ?: runCatching {
+                    val r = MediaMetadataRetriever()
+                    try { r.setDataSource(context, video.uri); r.getFrameAtTime(1_000_000)?.asImageBitmap() } finally { r.release() }
+                }.getOrNull()
+        }
     }
     image?.let { Image(it, video.name, modifier, contentScale = scale) } ?: Box(modifier.background(Color(0xFF151515)))
 }
@@ -303,7 +349,7 @@ fun Empty(title: String, text: String, add: (() -> Unit)?) {
     Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Text(title, style = MaterialTheme.typography.headlineSmall)
         Text(text, Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (add != null) Button(add) { Text("Add videos") }
+        if (add != null) Cta("Add videos", add)
     }
 }
 

@@ -28,7 +28,9 @@ fun guess(path: String, name: String): String {
     }
 }
 
-class Video(val id: Long, val name: String, val size: Long, val date: Long, source: String, var duration: Long = 0, val width: Int = 0, val height: Int = 0) {
+fun strings(o: JSONObject, k: String, d: List<String>): List<String> = o.optJSONArray(k)?.let { a -> List(a.length()) { a.getString(it) } } ?: d
+
+class Video(val id: Long, val name: String, val size: Long, val date: Long, source: String, var duration: Long = 0, val width: Int = 0, val height: Int = 0, val link: String = "") {
     var source by mutableStateOf(source)
     var liked by mutableStateOf(false)
     var views = 0
@@ -38,13 +40,17 @@ class Video(val id: Long, val name: String, val size: Long, val date: Long, sour
     var lastPos = 0f
     var subtitle = ""
     var broken = false
-    val uri: Uri get() = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
-    fun json(marks: Boolean = true) = JSONObject().put("id", id).put("name", name).put("size", size).put("date", date).put("source", source).put("duration", duration).put("width", width).put("height", height)
-        .also { if (marks) it.put("liked", liked).put("views", views).put("score", score).put("seen", seen).put("hidden", hidden).put("lastPos", lastPos.toDouble()).put("subtitle", subtitle) }
+    var tags by mutableStateOf(listOf<String>())
+    var aiTags by mutableStateOf(listOf<String>())
+    var aiDeny = listOf<String>()
+    val uri: Uri get() = if (link.isNotEmpty()) Uri.parse(link) else ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
+    fun json(marks: Boolean = true) = JSONObject().put("id", id).put("name", name).put("size", size).put("date", date).put("source", source).put("duration", duration).put("width", width).put("height", height).put("link", link)
+        .also { if (marks) it.put("liked", liked).put("views", views).put("score", score).put("seen", seen).put("hidden", hidden).put("lastPos", lastPos.toDouble()).put("subtitle", subtitle).put("tags", JSONArray(tags)).put("aiTags", JSONArray(aiTags)).put("aiDeny", JSONArray(aiDeny)) }
     fun marks(o: JSONObject) {
         liked = o.optBoolean("liked", liked); views = o.optInt("views", views)
         score = o.optDouble("score", score); seen = o.optLong("seen", seen)
         hidden = o.optBoolean("hidden", hidden); lastPos = o.optDouble("lastPos", lastPos.toDouble()).toFloat(); subtitle = o.optString("subtitle", subtitle)
+        tags = strings(o, "tags", tags); aiTags = strings(o, "aiTags", aiTags); aiDeny = strings(o, "aiDeny", aiDeny)
     }
 }
 
@@ -53,6 +59,7 @@ class Store(private val context: Context) {
     val videos = mutableStateListOf<Video>()
     val settings = mutableStateMapOf<String, String>()
     val collections = mutableStateMapOf<String, List<Long>>()
+    val folders = mutableStateListOf<String>()
     var revision by mutableIntStateOf(0)
 
     init {
@@ -61,10 +68,11 @@ class Store(private val context: Context) {
             val list = o.getJSONArray("videos")
             for (i in 0 until list.length()) {
                 val j = list.getJSONObject(i)
-                videos.add(Video(j.getLong("id"), j.getString("name"), j.getLong("size"), j.getLong("date"), j.getString("source"), j.optLong("duration"), j.optInt("width"), j.optInt("height")).apply { marks(j) })
+                videos.add(Video(j.getLong("id"), j.getString("name"), j.getLong("size"), j.getLong("date"), j.getString("source"), j.optLong("duration"), j.optInt("width"), j.optInt("height"), j.optString("link")).apply { marks(j) })
             }
             val s = o.getJSONObject("settings")
             s.keys().forEach { settings[it] = s.getString(it) }
+            o.optJSONArray("folders")?.let { a -> for (i in 0 until a.length()) folders.add(a.getString(i)) }
             o.optJSONObject("collections")?.let { c -> c.keys().forEach { k -> val a = c.getJSONArray(k); collections[k] = List(a.length()) { a.getLong(it) } } }
         }
     }
@@ -76,7 +84,7 @@ class Store(private val context: Context) {
     fun save() {
         val list = JSONArray()
         videos.toList().forEach { list.put(it.json()) }
-        file.writeText(JSONObject().put("videos", list).put("settings", JSONObject(settings.toMap())).put("collections", JSONObject(collections.mapValues { JSONArray(it.value) })).toString())
+        file.writeText(JSONObject().put("videos", list).put("settings", JSONObject(settings.toMap())).put("collections", JSONObject(collections.mapValues { JSONArray(it.value) })).put("folders", JSONArray(folders.toList())).toString())
     }
 
     fun add(new: List<Video>) { videos.addAll(new); revision++; save() }
@@ -92,6 +100,42 @@ class Store(private val context: Context) {
         context.contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf("_id"), null, null, null)?.use { while (it.moveToNext()) ids.add(it.getLong(0)) }
         return ids
     }
+    fun linkId(link: String): Long = -(java.util.UUID.nameUUIDFromBytes(link.toByteArray()).mostSignificantBits ushr 1) - 1
+
+    /* Linked folders and chosen files stay where they are; only their address is stored */
+    fun scanTree(tree: Uri): List<Video> {
+        val resolver = context.contentResolver
+        val out = ArrayList<Video>()
+        fun walk(parent: String) {
+            val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent)
+            resolver.query(children, arrayOf("document_id", "_display_name", "mime_type", "_size", "last_modified"), null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val docId = c.getString(0)
+                    val name = c.getString(1) ?: continue
+                    val mime = c.getString(2) ?: ""
+                    if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (!name.startsWith(".")) walk(docId)
+                    } else if (mime.startsWith("video/")) {
+                        val link = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, docId).toString()
+                        out.add(Video(linkId(link), name, c.getLong(3), c.getLong(4), guess(docId, name), link = link))
+                    }
+                }
+            }
+        }
+        walk(android.provider.DocumentsContract.getTreeDocumentId(tree))
+        return out
+    }
+
+    fun describe(uri: Uri): Video? =
+        context.contentResolver.query(uri, arrayOf("_display_name", "_size"), null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return@use null
+            val name = c.getString(0) ?: return@use null
+            Video(linkId(uri.toString()), name, c.getLong(1), System.currentTimeMillis(), guess("", name), link = uri.toString())
+        }
+
+    fun newInFolders(): List<Video> = folders.flatMap { runCatching { scanTree(Uri.parse(it)) }.getOrDefault(emptyList()) }
+        .filter { v -> videos.none { it.id == v.id || (it.name == v.name && it.size == v.size) } }
+
     fun has(name: String, size: Long) = videos.any { it.name == name && it.size == size }
 
     fun phoneVideos(): List<Pair<Video, String>> {
@@ -111,13 +155,16 @@ class Store(private val context: Context) {
     /* For You: likes, watch time, taste per source, freshness, some chance */
     fun rank(feed: String): List<Video> {
         val hide = get("hideWatched", "false") == "true"
-        val pool = videos.filter { !it.hidden && when { feed == "liked" -> it.liked; feed.startsWith("c:") -> it.id in (collections[feed.drop(2)] ?: emptyList()); else -> !(hide && it.views > 0) } }
+        val pool = videos.filter { !it.hidden && when { feed == "liked" -> it.liked; feed.startsWith("c:") -> it.id in (collections[feed.drop(2)] ?: emptyList()); feed.startsWith("t:") -> feed.drop(2) in it.tags || feed.drop(2) in it.aiTags; else -> !(hide && it.views > 0) } }
         val variety = get("variety", "1").toDouble()
+        val tagTaste = HashMap<String, Double>().also { m ->
+            pool.forEach { v -> (v.tags + v.aiTags).forEach { t -> m[t] = (m[t] ?: 0.0) + (if (v.liked) 1.0 else 0.0) + (if (v.views > 0) v.score / v.views - 0.5 else 0.0) } }
+        }
         val taste = pool.groupBy { it.source }.mapValues { (_, l) -> l.sumOf { (if (it.liked) 1.0 else 0.0) + if (it.views > 0) it.score / it.views - 0.5 else 0.0 } / l.size }
         val now = System.currentTimeMillis()
         return pool.map { v ->
             val watched = if (v.views > 0) v.score / v.views else 0.7
-            var s = watched + (taste[v.source] ?: 0.0) + Math.random() * variety
+            var s = watched + (taste[v.source] ?: 0.0) + ((v.tags + v.aiTags).maxOfOrNull { tagTaste[it] ?: 0.0 } ?: 0.0).coerceIn(-1.0, 1.5) + Math.random() * variety
             if (v.liked) s += 1.0
             if (v.views == 0) s += 1.5
             if (v.seen > 0) s -= 3 * exp((v.seen - now) / 4.32e7)

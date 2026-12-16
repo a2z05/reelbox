@@ -13,6 +13,7 @@ android {
     applicationId = 'app.reelbox'
     minSdk = 29
     targetSdk = 34
+    ndk { abiFilters.add('arm64-v8a') }
     versionCode = ((project.findProperty('vc') ?: '1') as int)
     versionName = "6.${versionCode}"
   }
@@ -44,5 +45,6 @@ dependencies {
   implementation 'androidx.activity:activity-compose:1.13.0'
   implementation 'androidx.media3:media3-exoplayer:1.5.1'
   implementation 'androidx.media3:media3-ui:1.5.1'
+  implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
   testImplementation 'junit:junit:4.13.2'
 }

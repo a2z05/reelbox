@@ -23,20 +23,47 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontWeight
 import java.io.File
+
+@Composable
+fun DottedDivider() {
+    val c = MaterialTheme.colorScheme.onSurface.copy(alpha = .5f)
+    Canvas(Modifier.fillMaxWidth().height(2.dp)) {
+        drawLine(c, Offset(0f, 1f), Offset(size.width, 1f), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.1f, 10.dp.toPx())))
+    }
+}
+
+@Composable
+fun Tile(content: @Composable () -> Unit) {
+    if (LocalDesign.current.expressive) Surface(Modifier.padding(vertical = 1.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, content = content)
+    else content()
+}
 
 /* Each design lays settings out differently */
 @Composable
 fun Section(d: Design, title: String, content: @Composable ColumnScope.() -> Unit) {
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    val ink = MaterialTheme.colorScheme.onSurface
     when (d.id) {
-        "cupertino", "fluent", "expressive" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        "expressive" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(2.dp)) {
+            Text(title, Modifier.padding(start = 8.dp, bottom = 6.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
+            content()
+        }
+        "cupertino" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(title.uppercase(), Modifier.padding(start = 16.dp, bottom = 6.dp), color = dim, style = MaterialTheme.typography.labelSmall)
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) { Column(content = content) }
         }
-        "swiss", "carbon" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            HorizontalDivider(thickness = if (d.id == "swiss") 2.dp else 1.dp, color = MaterialTheme.colorScheme.onSurface)
-            Text(if (d.id == "swiss") title.uppercase() else title, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleSmall)
+        "fluent" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(title, Modifier.padding(start = 4.dp, bottom = 8.dp), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) { Column(content = content) }
+        }
+        "carbon" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            HorizontalDivider(thickness = 1.dp, color = ink)
+            Text(title, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleSmall)
             Column(content = content)
         }
         "geist" -> Column(Modifier.padding(16.dp).border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.medium)) {
@@ -45,6 +72,19 @@ fun Section(d: Design, title: String, content: @Composable ColumnScope.() -> Uni
         }
         "noir" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(title.lowercase(), Modifier.padding(vertical = 8.dp), color = dim, style = MaterialTheme.typography.labelMedium)
+            Column(content = content)
+        }
+        "tiktok" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(title, Modifier.padding(bottom = 4.dp), color = dim, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+            Column(content = content)
+        }
+        "instagram" -> Column(Modifier.padding(vertical = 8.dp)) {
+            Text(title, Modifier.padding(16.dp, 8.dp, 16.dp, 4.dp), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+            Column(content = content)
+        }
+        "nothing" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            DottedDivider()
+            Text(title.uppercase(), Modifier.padding(vertical = 10.dp), style = MaterialTheme.typography.titleLarge)
             Column(content = content)
         }
         else -> {
@@ -59,6 +99,9 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
     val design = designOf(store.get("design", "m3"))
     var photoVersion by remember { mutableIntStateOf(0) }
     var confirmClear by remember { mutableStateOf(false) }
+    var showFolders by remember { mutableStateOf(false) }
+    var manageTags by remember { mutableStateOf(false) }
+    var confirmModel by remember { mutableStateOf(false) }
     val photoFile = File(activity.filesDir, "photo")
     val photo = remember(photoVersion) {
         runCatching { BitmapFactory.decodeFile(photoFile.path, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap() }.getOrNull()
@@ -71,9 +114,12 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
     }
 
     @Composable
-    fun row(title: String, sub: String, icon: ImageVector? = null, onClick: () -> Unit) =
-        ListItem({ Text(title) }, Modifier.clickable(onClick = onClick), colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            supportingContent = { Text(sub) }, leadingContent = icon?.let { { Icon(it, null) } })
+    fun row(title: String, sub: String, icon: ImageVector? = null, onClick: () -> Unit) {
+        Tile {
+            ListItem({ Text(title) }, Modifier.clickable(onClick = onClick), colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                supportingContent = { Text(sub) }, leadingContent = icon?.let { { Icon(it, null) } })
+        }
+    }
 
     @Composable
     fun choice(title: String, key: String, options: List<String>, suffix: String = "", onChange: () -> Unit = {}) {
@@ -84,8 +130,10 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
     @Composable
     fun toggle(title: String, key: String, default: Boolean = false, onChange: (Boolean) -> Unit = {}) {
         val on = store.get(key, default.toString()) == "true"
-        ListItem({ Text(title) }, Modifier.clickable { store.set(key, (!on).toString()); onChange(!on) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            trailingContent = { Switch(on, { store.set(key, it.toString()); onChange(it) }) })
+        Tile {
+            ListItem({ Text(title) }, Modifier.clickable { store.set(key, (!on).toString()); onChange(!on) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                trailingContent = { Switch(on, { store.set(key, it.toString()); onChange(it) }) })
+        }
     }
 
     LazyColumn(Modifier.fillMaxSize()) {
@@ -102,6 +150,10 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                 row("Add videos", "${store.videos.size} added, ${store.videos.count { it.liked }} liked", Icons.Filled.Add, add)
                 row("Back up", "Save or share", Icons.Filled.Backup, backup)
                 row("Restore", "Open a Reelsbox backup", Icons.Filled.Restore, restore)
+                row("Linked folders", "${store.folders.size} linked. Videos stay where they are.", Icons.Filled.Folder) { showFolders = true }
+                toggle("Add new videos from linked folders automatically", "autoLink", true)
+                row("Manage tags", "Rename, merge or delete", Icons.Filled.Edit) { manageTags = true }
+                row("Run setup again", "Look, profile and import", Icons.Filled.Tune) { store.set("setup", "show") }
             }
             Section(design, "Appearance") {
                 row("Design", design.name, Icons.Filled.Palette, openDesign)
@@ -144,6 +196,17 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                 }
                 row("Clear watch history", "Keeps likes and collections", Icons.Filled.Delete) { confirmClear = true }
             }
+            Section(design, "Smart features") {
+                val smart = activity.smart
+                if (!smart.installed) {
+                    row("Download the AI model", if (smart.downloading) "Downloading ${(smart.progress * 100).toInt()}%" else smart.status.ifEmpty { "154 MB, one time. Everything runs on your phone." }, Icons.Filled.AutoAwesome) { smart.download() }
+                } else {
+                    row("Smart search and AI tags", if (smart.ready) "On. ${smart.analyzed} of ${store.videos.size} videos analyzed" else smart.status.ifEmpty { "Loading the model" }, Icons.Filled.AutoAwesome) { if (!smart.ready) smart.start(store) }
+                    toggle("Analyze new videos automatically", "aiAuto", true)
+                    row("Analyze now", "Runs while the app is open", Icons.Filled.Sync) { smart.indexAll(store) }
+                    row("Delete the model", "Frees about 154 MB", Icons.Filled.Delete) { confirmModel = true }
+                }
+            }
             Section(design, "About") {
                 row("Made by a2z (Vnerxy)", "github.com/a2z05", Icons.Filled.Code) { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/a2z05"))) }
                 row("Check for update", "Also checked when the app opens", Icons.Filled.Sync) { update(activity, false, activity::say) }
@@ -157,4 +220,27 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                 store.save(); store.revision++; confirmClear = false
             }) { Text("Clear") }
         }, dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel") } })
+    if (confirmModel) AlertDialog({ confirmModel = false }, title = { Text("Delete the AI model?") }, text = { Text("Your tags stay. AI tags and smart search stop until you download it again.") },
+        confirmButton = { TextButton({ activity.smart.delete(); confirmModel = false }) { Text("Delete") } },
+        dismissButton = { TextButton({ confirmModel = false }) { Text("Cancel") } })
+    if (manageTags) ManageTagsDialog(store) { manageTags = false }
+    if (showFolders) AlertDialog({ showFolders = false }, title = { Text("Linked folders") },
+        text = {
+            Column {
+                if (store.folders.isEmpty()) Text("No folders linked yet. Linked videos stay where they are.")
+                store.folders.toList().forEach { f ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(Uri.decode(f).substringAfterLast(':').ifEmpty { f }, Modifier.weight(1f))
+                        TextButton({ store.folders.remove(f); store.removeAll(store.videos.filter { it.link.startsWith(f) }.map { it.id }.toSet()) }) { Text("Unlink") }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton({
+                showFolders = false
+                Thread { val fresh = store.newInFolders(); activity.runOnUiThread { store.add(fresh); activity.say("${fresh.size} new videos") } }.start()
+            }) { Text("Scan now") }
+        },
+        dismissButton = { TextButton({ showFolders = false }) { Text("Close") } })
 }

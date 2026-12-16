@@ -1,8 +1,8 @@
 package app.reelbox
 
+import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
@@ -13,8 +13,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import android.content.pm.PackageManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -42,14 +42,22 @@ fun Library(store: Store, add: () -> Unit, design: Design) {
     var open by remember { mutableStateOf<Video?>(null) }
     var picked by remember { mutableStateOf(setOf<Long>()) }
     var collect by remember { mutableStateOf<List<Long>?>(null) }
+    var tagSel by remember { mutableStateOf(setOf<String>()) }
+    var smart by remember { mutableStateOf(false) }
+    var manage by remember { mutableStateOf(false) }
     val context = LocalContext.current as MainActivity
     if (store.videos.isEmpty()) return Empty("Nothing here yet", "Choose videos from your phone.", add)
 
     val full = context.checkSelfPermission(mediaPermissions.first()) == PackageManager.PERMISSION_GRANTED
     val existing by produceState<Set<Long>?>(null, store.revision, full) { value = if (full) withContext(Dispatchers.IO) { store.existingIds() } else null }
-    val missing = existing?.let { e -> store.videos.filter { it.id !in e }.map { it.id }.toSet() } ?: emptySet()
+    val missing = existing?.let { e -> store.videos.filter { it.link.isEmpty() && it.id !in e }.map { it.id }.toSet() } ?: emptySet()
     val dupes = store.videos.filter { it.size > 0 && it.duration > 0 }.groupBy { it.size to it.duration }.values.filter { it.size > 1 }.flatten().map { it.id }.toSet()
-    val filters = listOf("All", "Liked", "Unwatched", "Short", "Long", "Hidden") + store.collections.keys.map { "c:$it" } +
+    val tags = store.allTags()
+    val scores by produceState<Map<Long, Float>?>(null, query, smart, store.revision) {
+        value = if (smart && query.isNotBlank() && context.smart.ready) { delay(400); withContext(Dispatchers.Default) { context.smart.search(query, store.videos.map { it.id }) } } else null
+    }
+
+    val filters = listOf("All", "Liked", "Unwatched", "Untagged", "Short", "Long", "Hidden") + store.collections.keys.map { "c:$it" } +
         listOfNotNull("Duplicates".takeIf { dupes.isNotEmpty() }, "Missing".takeIf { missing.isNotEmpty() }, "Unplayable".takeIf { store.videos.any { it.broken } }) +
         store.videos.map { it.source }.distinct()
     fun matches(v: Video) = when {
@@ -61,29 +69,34 @@ fun Library(store: Store, add: () -> Unit, design: Design) {
         filter == "All" -> true
         filter == "Liked" -> v.liked
         filter == "Unwatched" -> v.views == 0
+        filter == "Untagged" -> v.tags.isEmpty()
         filter == "Short" -> v.duration in 1 until 60_000
         filter == "Long" -> v.duration >= 180_000
         filter.startsWith("c:") -> v.id in (store.collections[filter.drop(2)] ?: emptyList())
         else -> v.source == filter
     }
-    val shown = store.videos.filter { matches(it) && (query.isBlank() || it.name.contains(query, ignoreCase = true)) }.let { list ->
-        when (sort) {
-            "Oldest" -> list.sortedBy { it.date }
-            "Name" -> list.sortedBy { it.name.lowercase() }
-            "Longest" -> list.sortedByDescending { it.duration }
-            "Largest" -> list.sortedByDescending { it.size }
-            "Last played" -> list.sortedByDescending { it.seen }
-            "Most played" -> list.sortedByDescending { it.views }
-            else -> list.sortedByDescending { it.date }
+    val base = store.videos.filter { v -> matches(v) && tagSel.all { it in v.tags || it in v.aiTags } }
+    val shown = scores?.let { s -> base.filter { it.id in s }.sortedByDescending { s[it.id] } } ?: base
+        .filter { query.isBlank() || smart || it.name.contains(query, ignoreCase = true) || (it.tags + it.aiTags).any { t -> t.contains(query.trim().trimStart('#').lowercase()) } }
+        .let { list ->
+            when (sort) {
+                "Oldest" -> list.sortedBy { it.date }
+                "Name" -> list.sortedBy { it.name.lowercase() }
+                "Longest" -> list.sortedByDescending { it.duration }
+                "Largest" -> list.sortedByDescending { it.size }
+                "Last played" -> list.sortedByDescending { it.seen }
+                "Most played" -> list.sortedByDescending { it.views }
+                else -> list.sortedByDescending { it.date }
+            }
         }
-    }
 
     Column(Modifier.padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Library", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
             IconButton(add) { Icon(Icons.Filled.Add, "Add videos") }
         }
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = { Text("Search ${store.videos.size} videos") }, singleLine = true,
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+            placeholder = { Text(if (smart) "Describe a video, like cat on a sofa" else "Search names and tags") },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             trailingIcon = {
                 Box {
@@ -92,7 +105,12 @@ fun Library(store: Store, add: () -> Unit, design: Design) {
                 }
             })
         LazyRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(filters.size) { i -> FilterChip(filter == filters[i], { filter = filters[i] }, { Text(filters[i].removePrefix("c:")) }) }
+            if (context.smart.ready) item { FilterTag(smart, "Smart search") { smart = !smart } }
+            items(filters.size) { i -> FilterTag(filter == filters[i], filters[i].removePrefix("c:")) { filter = filters[i] } }
+        }
+        if (tags.isNotEmpty()) LazyRow(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(tags.size.coerceAtMost(40)) { i -> FilterTag(tags[i].first in tagSel, "#${tags[i].first}") { tagSel = if (tags[i].first in tagSel) tagSel - tags[i].first else tagSel + tags[i].first } }
+            item { TextButton({ manage = true }) { Text("Manage") } }
         }
         if (picked.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("${picked.size} selected", Modifier.weight(1f))
@@ -107,7 +125,7 @@ fun Library(store: Store, add: () -> Unit, design: Design) {
         }
     }
     open?.let { v ->
-        AlertDialog({ open = null }, title = { Text(v.source) }, text = { Text(v.name) },
+        AlertDialog({ open = null }, title = { Text(v.source) }, text = { Text(v.name + (v.tags + v.aiTags).joinToString("") { "  #$it" }) },
             confirmButton = { TextButton({ open = null; send(context, v.uri, "video/*") }) { Text("Share") } },
             dismissButton = {
                 Row {
@@ -117,4 +135,5 @@ fun Library(store: Store, add: () -> Unit, design: Design) {
             })
     }
     collect?.let { ids -> CollectionDialog(store, ids) { collect = null; picked = emptySet() } }
+    if (manage) ManageTagsDialog(store) { manage = false }
 }

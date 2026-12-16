@@ -1,32 +1,121 @@
 <p align="center"><img src="icon-192.png" width="96" alt="Reelsbox icon"></p>
 <h1 align="center">Reelsbox</h1>
-<p align="center">An offline short-video feed for the videos already on your Android phone.</p>
+<p align="center">A private, offline short-video feed for the videos already on your Android phone.</p>
+
+Reelsbox turns the videos sitting in your Camera, Movies, WhatsApp and Downloads folders into a
+vertical feed you can actually swipe through — without uploading anything, creating an account, or
+copying files you already have.
 
 ## Features
-- Native Kotlin and Jetpack Compose with Material 3 and Material You
-- Eight designs: Material 3, Material 3 Expressive, Swiss Editorial, Fluent 2, Geist, Carbon, Cupertino and Noir
-- App lock, background playback, duplicate and missing-video checks
-- Tags (yours and AI), tag search, tag management, optional on-device AI (CLIP) for smart search
-- Setup wizard, and import methods that keep videos where they are (phone library, linked folders, chosen files)
-- Search, sorting, filters, collections and hidden videos
-- Subtitles, resume, gesture and playback settings
+
+**Feed**
+- Vertical swipe feed ranked on-device from your likes, watch time and tags
+- For you and Liked tabs, plus collections and per-tag feeds
+- Double-tap to like, hold an edge to fast-forward at 1.5×–3× with an on-screen speed badge
+- Subtitles (.srt / .vtt), resume where you left off, variable playback speed
+- Whole-video or fill-screen scaling, portrait or landscape locking
+
+**Library**
+- Grid or table browsing, search by name or tag
+- Sort by newest, oldest, name, length, size, last played or most played
+- Filters for liked, unwatched, untagged, short, long, hidden, duplicates and missing files
+- Multi-select to hide, collect, share or remove
+- Detects duplicates **and** files that no longer exist on the phone
+
+**Tags and smart search**
+- Add your own tags; the on-device AI suggests more
+- Correct a suggestion with Right / Wrong / Never, and it stops coming back
+- Rename, merge or delete tags across the whole library
+
+**Importing**
+- Pick from your phone's gallery, link a folder, or choose individual files
+- **Keep where they are** (nothing copied, instant, zero extra space) or
+  **Copy into Reelsbox** (survives the original being deleted or moved)
 - Share videos into Reelsbox from any app
-- Vertical feed ranked on the device, with For you and Liked tabs
-- Choose exactly which videos to add; files are played in place
-- Backup and restore as a zip, saved or shared
-- In-app updates from GitHub Releases
+- Linked folders pick up new videos automatically
+
+**Privacy**
+- Nothing leaves the phone. No accounts, no analytics, no network calls except update checks
+- Optional fingerprint / screen-lock protection
+- Hide previews in the recent-apps switcher
+
+**Backup and restore**
+- Everything to a single zip, saved to Downloads or shared like any other file
+- Restore brings back videos, likes, history, tags, collections and settings
+
+**Data budget**
+- Tell it how much data you want to spend, how long each video should be and at what quality
+- It works out how many fit — and trims the length instead of quietly going over
+- Shows how many of your own videos fit in the same budget
+
+## Designs
+
+Ten complete interfaces, switched from Settings or the setup wizard:
+
+| Design | Character |
+| --- | --- |
+| **Material 3** | Google's system — dynamic color, tonal surfaces, bottom navigation |
+| **Material 3 Expressive** | Bolder shapes, emphasized type, floating toolbar, wavy progress |
+| **TikTok style** | Black stage, text tabs with a centre plus, caption over the video |
+| **Instagram style** | Icon-only bar, Reels title with dropdown, hairline grids |
+| **Fluent 2** | Microsoft's system — tab bar, bordered cards, list browsing |
+| **Geist** | Developer minimal — monochrome, hairline borders, monospace data |
+| **Carbon** | IBM's system — header tabs, square corners, clear data hierarchy |
+| **Cupertino** | Calm and rounded — floating tab bar over the content |
+| **Noir** | Deep charcoal, grayscale, hairline details |
+| **Nothing** | Pure black and white, dot-matrix type, dotted background |
+
+Each design has its own navigation shell, shapes, typography and colour scheme. Switching keeps
+your feed position and library state.
 
 ## Install
-Download `reelbox.apk` from [Releases](../../releases/latest). Android 10 or newer.
+
+Download `reelbox.apk` from [Releases](../../releases/latest). Requires Android 10 (API 29) or newer.
 
 ## Build
-GitHub Actions builds and releases on each push to `main`. Forks first run `sh setup-key.sh`.
+
+GitHub Actions builds and publishes on every push to `main`. Forks need to run `sh setup-key.sh`
+once to create their own signing key.
+
+```sh
+gradle -p android testDebugUnitTest   # unit tests
+gradle -p android assembleDebug       # debug APK
+```
+
+Requires JDK 17, Android SDK platform 37.1 and Gradle 9.6.0.
+
+## AI
+
+Optional and **off until you download the model** (about 154 MB) in *Settings → Smart features*.
+
+It uses OpenAI CLIP ViT-B/32 (MIT licence) via the int8 ONNX export by Xenova, run with ONNX
+Runtime. Analysis happens entirely on the phone — nothing is uploaded, and you can delete the model
+at any time without losing your tags.
+
+## Architecture
+
+```
+android/app/src/main/java/app/reelbox/
+  MainActivity.kt   entry point, theming, lock screen, import and backup sheets
+  Feed.kt           vertical pager, player, gestures, overlays
+  Library.kt        search, filters, sorting, selection
+  Settings.kt       settings rows and dialogs
+  Shell.kt          navigation shells and the design preview
+  Design.kt         the ten design presets
+  Data.kt           store, video model, import, scan, ranking, backup
+  Budget.kt         data-budget arithmetic (pure, unit tested)
+  Smart.kt          on-device CLIP indexing and smart search
+  Tags.kt           tag editing, renaming, merging
+  Wizard.kt         first-run setup
+  Update.kt         GitHub Releases update check
+  KeepAlive.kt      background playback service
+```
 
 ## Privacy
-No accounts or tracking. Videos leave the phone only when you share them. The app contacts GitHub to check for updates.
+
+No accounts. No tracking. No telemetry. Videos are read in place from your phone and leave it only
+when you explicitly share them. The app contacts GitHub solely to check for updates.
 
 ## Credits
-**a2z (Vnerxy)** · [github.com/a2z05](https://github.com/a2z05)
 
-## AI features
-Optional and off until you download the model (about 154 MB) in Settings. It uses OpenAI CLIP ViT-B/32 (MIT), the int8 ONNX export by Xenova, run with ONNX Runtime. Analysis happens on the phone and nothing is uploaded.
+**a2z (Vnerxy)** · [github.com/a2z05](https://github.com/a2z05)

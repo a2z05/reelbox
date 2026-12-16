@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -102,6 +103,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
     var showFolders by remember { mutableStateOf(false) }
     var manageTags by remember { mutableStateOf(false) }
     var confirmModel by remember { mutableStateOf(false) }
+    var budget by remember { mutableStateOf(false) }
     val photoFile = File(activity.filesDir, "photo")
     val photo = remember(photoVersion) {
         runCatching { BitmapFactory.decodeFile(photoFile.path, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap() }.getOrNull()
@@ -152,6 +154,9 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                 row("Restore", "Open a Reelsbox backup", Icons.Filled.Restore, restore)
                 row("Linked folders", "${store.folders.size} linked. Videos stay where they are.", Icons.Filled.Folder) { showFolders = true }
                 toggle("Add new videos from linked folders automatically", "autoLink", true)
+                row("When adding videos", if (store.get("importMode", "keep") == "copy") "Copy into Movies/Reelsbox" else "Keep where they are", Icons.Filled.ContentCopy) {
+                    store.set("importMode", if (store.get("importMode", "keep") == "copy") "keep" else "copy")
+                }
                 row("Manage tags", "Rename, merge or delete", Icons.Filled.Edit) { manageTags = true }
                 row("Run setup again", "Look, profile and import", Icons.Filled.Tune) { store.set("setup", "show") }
             }
@@ -183,6 +188,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
             Section(design, "Feed") {
                 choice("Variety", "variety", listOf("1", "4", "0.2"), "  (0.2 favorites, 4 surprise)")
                 toggle("Hide watched videos", "hideWatched")
+                row("Data budget", "How much video fits in a set amount of data", Icons.Filled.DataUsage) { budget = true }
             }
             Section(design, "Privacy") {
                 toggle("Lock with fingerprint or screen lock", "lock") { on ->
@@ -224,6 +230,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
         confirmButton = { TextButton({ activity.smart.delete(); confirmModel = false }) { Text("Delete") } },
         dismissButton = { TextButton({ confirmModel = false }) { Text("Cancel") } })
     if (manageTags) ManageTagsDialog(store) { manageTags = false }
+    if (budget) BudgetDialog(store) { budget = false }
     if (showFolders) AlertDialog({ showFolders = false }, title = { Text("Linked folders") },
         text = {
             Column {
@@ -243,4 +250,47 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
             }) { Text("Scan now") }
         },
         dismissButton = { TextButton({ showFolders = false }) { Text("Close") } })
+}
+
+/* Planning a data budget: what fits, and what to trim so nothing overshoots */
+@Composable
+fun BudgetDialog(store: Store, close: () -> Unit) {
+    val budgets = listOf(50.0, 100.0, 250.0, 500.0, 1000.0)
+    val lengths = listOf(15, 30, 60, 180)
+    var mb by remember { mutableDoubleStateOf(100.0) }
+    var seconds by remember { mutableIntStateOf(60) }
+    var quality by remember { mutableStateOf("1080p") }
+    val plan = Budget.plan(mb, seconds, quality)
+    val fitting = Budget.pickFitting(store.videos.map { it.size }, mb)
+    val fittingBytes = fitting.sumOf { store.videos[it].size }
+    AlertDialog(close, title = { Text("Data budget") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Budget", style = MaterialTheme.typography.labelLarge)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(budgets.size) { i -> FilterTag(mb == budgets[i], Budget.fmt(budgets[i])) { mb = budgets[i] } }
+                }
+                Text("Length of each video", style = MaterialTheme.typography.labelLarge)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(lengths.size) { i ->
+                        val s = lengths[i]
+                        FilterTag(seconds == s, if (s < 60) "${s}s" else "${s / 60}min") { seconds = s }
+                    }
+                }
+                Text("Quality", style = MaterialTheme.typography.labelLarge)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(Budget.QUALITIES.size) { i ->
+                        val q = Budget.QUALITIES[i].first
+                        FilterTag(quality == q, q) { quality = q }
+                    }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text(plan.note, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Text("${Budget.fmt(plan.usedMb)} of ${Budget.fmt(plan.budgetMb)} used",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text("In your library: ${fitting.size} of ${store.videos.size} videos fit, ${Budget.fmt(fittingBytes / 1e6)}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(close) { Text("Done") } })
 }

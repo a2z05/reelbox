@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 val TABS: List<Pair<String, ImageVector>> = listOf("Home" to Icons.Filled.Home, "Library" to Icons.Filled.VideoLibrary, "Settings" to Icons.Filled.Settings)
@@ -35,6 +36,8 @@ val TABS_OUT: List<ImageVector> = listOf(Icons.Outlined.HomeOutlined, Icons.Outl
 fun Modifier.dotGrid(color: Color): Modifier = drawBehind {
     val step = 18.dp.toPx()
     val radius = 1.2.dp.toPx()
+    /* an unbounded or NaN size would spin the loops forever */
+    if (step <= 0f || !size.width.isFinite() || !size.height.isFinite() || size.minDimension <= 0f) return@drawBehind
     var y = step / 2
     while (y < size.height) {
         var x = step / 2
@@ -220,10 +223,10 @@ fun LibraryList(shown: List<Video>, d: Design, picked: Set<Long>, hold: (Video) 
 }
 
 @Composable
-fun Preview(d: Design, dark: Boolean) {
+fun Preview(d: Design, dark: Boolean, width: Dp = 56.dp, height: Dp = 100.dp) {
     val c = d.scheme(dark)
     val shape = RoundedCornerShape(10.dp)
-    Box(Modifier.size(56.dp, 100.dp).clip(shape).background(c.background).border(1.dp, c.outline.copy(alpha = .6f), shape)) {
+    Box(Modifier.size(width, height).clip(shape).background(c.background).border(1.dp, c.outline.copy(alpha = .6f), shape)) {
         Box(Modifier.align(Alignment.Center).size(30.dp, 44.dp).clip(RoundedCornerShape(2.dp)).background(c.surfaceContainer))
         when (d.nav) {
             Nav.Bar -> Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(16.dp).background(c.surfaceContainer)) { Box(Modifier.align(Alignment.Center).size(18.dp, 7.dp).clip(CircleShape).background(c.secondaryContainer)) }

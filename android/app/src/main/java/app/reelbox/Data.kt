@@ -152,24 +152,51 @@ class Store(private val context: Context) {
         return out
     }
 
-    /* For You: likes, watch time, taste per source, freshness, some chance */
+    /* For You: likes, watch time, taste per source and per tag, freshness, some chance */
     fun rank(feed: String): List<Video> {
         val hide = get("hideWatched", "false") == "true"
-        val pool = videos.filter { !it.hidden && when { feed == "liked" -> it.liked; feed.startsWith("c:") -> it.id in (collections[feed.drop(2)] ?: emptyList()); feed.startsWith("t:") -> feed.drop(2) in it.tags || feed.drop(2) in it.aiTags; else -> !(hide && it.views > 0) } }
-        val variety = get("variety", "1").toDouble()
-        val tagTaste = HashMap<String, Double>().also { m ->
-            pool.forEach { v -> (v.tags + v.aiTags).forEach { t -> m[t] = (m[t] ?: 0.0) + (if (v.liked) 1.0 else 0.0) + (if (v.views > 0) v.score / v.views - 0.5 else 0.0) } }
+        val pool = videos.filter {
+            !it.hidden && when {
+                feed == "liked" -> it.liked && !(hide && it.views > 0)
+                feed.startsWith("c:") -> it.id in (collections[feed.drop(2)] ?: emptyList())
+                feed.startsWith("t:") -> feed.drop(2) in it.tags || feed.drop(2) in it.aiTags
+                else -> !(hide && it.views > 0)
+            }
         }
-        val taste = pool.groupBy { it.source }.mapValues { (_, l) -> l.sumOf { (if (it.liked) 1.0 else 0.0) + if (it.views > 0) it.score / it.views - 0.5 else 0.0 } / l.size }
+        val variety = get("variety", "1").toDoubleOrNull() ?: 1.0
+        /* Taste is learned from the whole library, not just this feed, so a tag you like
+           elsewhere still lifts a video here. */
+        val tagTaste = HashMap<String, Double>()
+        videos.forEach { v ->
+            val signal = (if (v.liked) 1.0 else 0.0) + if (v.views > 0) v.score / v.views - 0.5 else 0.0
+            (v.tags + v.aiTags).distinct().forEach { t -> tagTaste[t] = (tagTaste[t] ?: 0.0) + signal }
+        }
+        val taste = videos.groupBy { it.source }.mapValues { (_, l) ->
+            l.sumOf { (if (it.liked) 1.0 else 0.0) + if (it.views > 0) it.score / it.views - 0.5 else 0.0 } / l.size
+        }
         val now = System.currentTimeMillis()
-        return pool.map { v ->
+        val scored = pool.map { v ->
             val watched = if (v.views > 0) v.score / v.views else 0.7
-            var s = watched + (taste[v.source] ?: 0.0) + ((v.tags + v.aiTags).maxOfOrNull { tagTaste[it] ?: 0.0 } ?: 0.0).coerceIn(-1.0, 1.5) + Math.random() * variety
+            val tagLift = (v.tags + v.aiTags).maxOfOrNull { tagTaste[it] ?: 0.0 } ?: 0.0
+            /* new arrivals surface, then settle down over about a week */
+            val ageDays = ((now - v.date) / 86_400_000.0).coerceAtLeast(0.0)
+            var s = watched + (taste[v.source] ?: 0.0) + tagLift.coerceIn(-1.0, 1.5) + Math.random() * variety
+            s += (1.5 * exp(-ageDays / 7.0)).coerceIn(0.0, 1.5)
             if (v.liked) s += 1.0
             if (v.views == 0) s += 1.5
             if (v.seen > 0) s -= 3 * exp((v.seen - now) / 4.32e7)
             v to s
         }.sortedByDescending { it.second }.map { it.first }
+        /* keep three of the same source from running back to back */
+        val out = ArrayList<Video>(scored.size)
+        val left = scored.toMutableList()
+        while (left.isNotEmpty()) {
+            val n = out.size
+            val blocked = if (n >= 2 && out[n - 1].source == out[n - 2].source) out[n - 1].source else null
+            val pick = left.indexOfFirst { it.source != blocked }.let { if (it < 0) 0 else it }
+            out.add(left.removeAt(pick))
+        }
+        return out
     }
 
     /* Videos shared into the app from other apps are copied into Movies/Reelsbox */
@@ -194,6 +221,26 @@ class Store(private val context: Context) {
         }
         revision++; save()
         return added
+    }
+
+    /* Copy mode: Reelsbox keeps its own file in Movies/Reelsbox, so it survives the original being deleted */
+    fun copyIn(source: List<Video>, onProgress: (Int, Int) -> Unit = { _, _ -> }): List<Video> {
+        val resolver = context.contentResolver
+        val out = ArrayList<Video>()
+        source.forEachIndexed { i, v ->
+            runCatching {
+                val values = ContentValues().apply {
+                    put("_display_name", v.name); put("mime_type", "video/mp4"); put("relative_path", "Movies/Reelsbox")
+                }
+                val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching
+                val copied = resolver.openInputStream(v.uri)!!.use { input -> resolver.openOutputStream(uri)!!.use { input.copyTo(it) } }
+                out.add(Video(ContentUris.parseId(uri), v.name, if (v.size > 0) v.size else copied, v.date, v.source, v.duration, v.width, v.height).apply {
+                    liked = v.liked; tags = v.tags; aiTags = v.aiTags; lastPos = v.lastPos; subtitle = v.subtitle
+                })
+            }
+            onProgress(i + 1, source.size)
+        }
+        return out
     }
 
     /* A backup is a zip: data.json plus the chosen videos */

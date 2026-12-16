@@ -284,8 +284,14 @@ fun App(store: Store, activity: MainActivity) {
                 withContext(Dispatchers.IO) {
                     chosen.forEach { v -> if (isTikTok(activity, v.uri)) v.source = "TikTok" }
                 }
-                store.add(chosen)
-                activity.say("${chosen.size} videos added")
+                if (store.get("importMode", "keep") == "copy") {
+                    val copies = withContext(Dispatchers.IO) { store.copyIn(chosen) }
+                    store.add(copies)
+                    activity.say(if (copies.size == chosen.size) "${copies.size} videos copied into Movies/Reelsbox" else "${copies.size} of ${chosen.size} copied")
+                } else {
+                    store.add(chosen)
+                    activity.say("${chosen.size} videos added")
+                }
             }
         }
     }

@@ -200,6 +200,7 @@ fun clock(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
 fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, active: Boolean, position: Float, bottom: Dp, design: Design, onPause: () -> Unit, onMore: () -> Unit, onTag: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val heart = remember { Animatable(0f) }
+    var holding by remember { mutableFloatStateOf(0f) }
     val haptic = LocalHapticFeedback.current
     val fill = store.get("fit", "Whole video") == "Fill screen"
     val still = store.get("reduceMotion", "false") == "true" ||
@@ -235,23 +236,30 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
                     }
                 },
                 onLongPress = { o ->
-                    if (o.x < size.width * .25f || o.x > size.width * .75f) { buzz(); player.setPlaybackSpeed(store.get("holdSpeed", "2").toFloat()) }
-                    else if (store.get("holdMiddle", "Options") == "Options") { buzz(); onMore() }
+                    if (o.x < size.width * .25f || o.x > size.width * .75f) {
+                        buzz(); holding = store.get("holdSpeed", "2").toFloat(); player.setPlaybackSpeed(holding)
+                    } else if (store.get("holdMiddle", "Options") == "Options") { buzz(); onMore() }
                 },
-                onPress = { tryAwaitRelease(); player.setPlaybackSpeed(store.get("speed", "1").toFloat()) })
+                onPress = { tryAwaitRelease(); holding = 0f; player.setPlaybackSpeed(store.get("speed", "1").toFloat()) })
         })
         if (heart.value > 0f) Icon(Icons.Filled.Favorite, null, Modifier.align(Alignment.Center).size(120.dp).scale(heart.value), tint = design.like)
+        /* so a held edge never looks like a freeze: say the speed out loud */
+        if (holding > 0f) Row(Modifier.align(Alignment.Center).clip(CircleShape).background(Color.Black.copy(alpha = .6f)).padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Filled.FastForward, null, Modifier.size(22.dp), tint = Color.White)
+            Text("${holding}×", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+        }
 
-        Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 48.dp + bottom), Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 48.dp + bottom), Arrangement.spacedBy(10.dp), Alignment.End) {
+            (video.tags + video.aiTags).take(3).forEach { t ->
+                Text("#$t", Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .38f)).clickable { onTag(t) }.padding(horizontal = 9.dp, vertical = 4.dp),
+                    color = Color.White.copy(alpha = if (t in video.tags) 1f else .7f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
             Action(if (video.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (video.liked) "Unlike" else "Like", if (video.liked) design.like else Color.White) { like(!video.liked); buzz() }
             Action(if (design.feed == FeedStyle.Instagram) Icons.AutoMirrored.Filled.Send else Icons.Filled.Share, "Share") { send(activity, video.uri, "video/*") }
             Action(Icons.Filled.MoreVert, "More") { onMore() }
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = bottom)) {
-            val shownTags = (video.tags + video.aiTags).take(4)
-            if (shownTags.isNotEmpty()) Row(Modifier.padding(start = 16.dp, end = 80.dp, bottom = 4.dp), Arrangement.spacedBy(10.dp)) {
-                shownTags.forEach { t -> Text("#$t", Modifier.clickable { onTag(t) }, color = Color.White.copy(alpha = if (t in video.tags) 1f else .65f), style = MaterialTheme.typography.labelLarge) }
-            }
             Caption(design, video, active, position, player)
             Box(Modifier.fillMaxWidth()) {
                 if (design.expressive) LinearWavyProgressIndicator(progress = { if (active) position else 0f },

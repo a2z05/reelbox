@@ -35,16 +35,25 @@ import java.io.File
 fun MethodRow(title: String, note: String, icon: ImageVector, onClick: () -> Unit) =
     ListItem({ Text(title) }, Modifier.clickable(onClick = onClick), supportingContent = { Text(note) }, leadingContent = { Icon(icon, null) })
 
-/* Every method here keeps the files where they are */
+/* Import methods, with the keep or copy choice right where you add videos */
 @Composable
-fun AddMethods(close: () -> Unit, phone: () -> Unit, link: () -> Unit, files: () -> Unit) {
+fun AddMethods(store: Store, close: () -> Unit, phone: () -> Unit, link: () -> Unit, files: () -> Unit) {
+    val mode = store.get("importMode", "keep")
     ModalBottomSheet(close) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Text("Add videos", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
-            Text("Videos stay where they are. Reelsbox only remembers their address, so nothing is copied.", Modifier.padding(16.dp, 4.dp, 16.dp, 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (mode == "copy") "Videos are copied into Movies/Reelsbox, so they stay even if the original is deleted."
+                else "Videos stay where they are. Reelsbox only remembers their address, so nothing is copied.",
+                Modifier.padding(16.dp, 4.dp, 16.dp, 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             MethodRow("Videos on this phone", "Pick from Camera, Movies and other folders", Icons.Filled.VideoLibrary, phone)
             MethodRow("Link a folder", "New videos in it are added automatically", Icons.Filled.Folder, link)
             MethodRow("Choose files", "Pick videos one by one from any app", Icons.Filled.Add, files)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterTag(mode == "keep", "Keep where they are") { store.set("importMode", "keep") }
+                FilterTag(mode == "copy", "Copy into Reelsbox") { store.set("importMode", "copy") }
+            }
         }
     }
 }

@@ -46,7 +46,8 @@ fun Library(store: Store, add: () -> Unit, design: Design) {
     var smart by remember { mutableStateOf(false) }
     var manage by remember { mutableStateOf(false) }
     val context = LocalContext.current as MainActivity
-    if (store.videos.isEmpty()) return Empty("Nothing here yet", "Choose videos from your phone.", add)
+    val noMatch = remember { Fun.NO_MATCH.random() }
+    if (store.videos.isEmpty()) return Empty("Nothing here yet", Fun.LIBRARY_EMPTY, add)
 
     val full = context.checkSelfPermission(mediaPermissions.first()) == PackageManager.PERMISSION_GRANTED
     val existing by produceState<Set<Long>?>(null, store.revision, full) { value = if (full) withContext(Dispatchers.IO) { store.existingIds() } else null }
@@ -104,6 +105,10 @@ fun Library(store: Store, add: () -> Unit, design: Design) {
                     DropdownMenu(sortMenu, { sortMenu = false }) { SORTS.forEach { s -> DropdownMenuItem({ Text(s) }, { sort = s; sortMenu = false }) } }
                 }
             })
+        val q = query.trim().lowercase()
+        if (q == "reelsbox" || q == "vnerxy") {
+            Text(Fun.EGG_SEARCH, Modifier.padding(start = 4.dp, top = 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        }
         LazyRow(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (context.smart.ready) item { FilterTag(smart, "Smart search") { smart = !smart } }
             items(filters.size) { i -> FilterTag(filter == filters[i], filters[i].removePrefix("c:")) { filter = filters[i] } }
@@ -119,7 +124,7 @@ fun Library(store: Store, add: () -> Unit, design: Design) {
             TextButton({ store.removeAll(picked); picked = emptySet() }) { Text("Remove") }
             TextButton({ picked = emptySet() }) { Text("Clear") }
         }
-        if (shown.isEmpty()) Text("No videos match.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (shown.isEmpty()) Text(noMatch, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         else LibraryList(shown, design, picked, { picked = if (it.id in picked) picked - it.id else picked + it.id }) {
             if (picked.isNotEmpty()) picked = if (it.id in picked) picked - it.id else picked + it.id else open = it
         }

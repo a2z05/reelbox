@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalDensity
@@ -186,6 +187,7 @@ fun App(store: Store, activity: MainActivity) {
     var backup by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf("") }
     var backPressed by remember { mutableLongStateOf(0L) }
+    var splash by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
 
     fun openImport() = scope.launch {
@@ -242,7 +244,7 @@ fun App(store: Store, activity: MainActivity) {
     BackHandler {
         if (tab != 0) tab = 0
         else if (System.currentTimeMillis() - backPressed < 2000) activity.finish()
-        else { backPressed = System.currentTimeMillis(); activity.say("Press back again to exit") }
+        else { backPressed = System.currentTimeMillis(); activity.say("Press back again to leave Reelsbox") }
     }
 
     val design = designOf(store.get("design", "m3"))
@@ -271,10 +273,13 @@ fun App(store: Store, activity: MainActivity) {
         }
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        if (wizard) Wizard(store, activity, addFromPhone, { linkFolder.launch(null) }, { chooseFiles.launch(arrayOf("video/*")) }) { store.set("setup", "done"); wizard = false }
-        else Shell(design, tab, { tab = it }, add) { body(ctx) }
+        Box(Modifier.fillMaxSize()) {
+            if (wizard) Wizard(store, activity, addFromPhone, { linkFolder.launch(null) }, { chooseFiles.launch(arrayOf("video/*")) }) { store.set("setup", "done"); wizard = false }
+            else Shell(design, tab, { tab = it }, add) { body(ctx) }
+            if (splash) SplashOverlay(store) { splash = false }
+        }
     }
-    if (methods) AddMethods({ methods = false }, { methods = false; addFromPhone() }, { methods = false; linkFolder.launch(null) }, { methods = false; chooseFiles.launch(arrayOf("video/*")) })
+    if (methods) AddMethods(store, { methods = false }, { methods = false; addFromPhone() }, { methods = false; linkFolder.launch(null) }, { methods = false; chooseFiles.launch(arrayOf("video/*")) })
     if (picker) DesignPicker(store) { picker = false }
 
     importing?.let { list ->
@@ -338,23 +343,33 @@ fun LockScreen(visible: Boolean, ask: () -> Unit) {
 @Composable
 fun Thumbnail(video: Video, modifier: Modifier, scale: ContentScale = ContentScale.Crop) {
     val context = LocalContext.current
-    val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, video.id) {
-        value = withContext(Dispatchers.IO) {
+    val state by produceState<Pair<androidx.compose.ui.graphics.ImageBitmap?, Boolean>>(null to false, video.id) {
+        val bitmap = withContext(Dispatchers.IO) {
             runCatching { context.contentResolver.loadThumbnail(video.uri, Size(360, 480), null).asImageBitmap() }.getOrNull()
                 ?: runCatching {
                     val r = MediaMetadataRetriever()
                     try { r.setDataSource(context, video.uri); r.getFrameAtTime(1_000_000)?.asImageBitmap() } finally { r.release() }
                 }.getOrNull()
         }
+        value = bitmap to true
     }
-    image?.let { Image(it, video.name, modifier, contentScale = scale) } ?: Box(modifier.background(Color(0xFF151515)))
+    val image = state.first
+    when {
+        image != null -> Image(image, video.name, modifier, contentScale = scale)
+        !state.second -> Skeleton(modifier)
+        else -> Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.VideoLibrary, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable
-fun Empty(title: String, text: String, add: (() -> Unit)?) {
+fun Empty(title: String, text: String, add: (() -> Unit)?, onDark: Boolean = false) {
+    val ink = if (onDark) Color.White else MaterialTheme.colorScheme.onSurface
+    val dim = if (onDark) Color.White.copy(alpha = .78f) else MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-        Text(title, style = MaterialTheme.typography.headlineSmall)
-        Text(text, Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, style = MaterialTheme.typography.headlineSmall, color = ink, textAlign = TextAlign.Center)
+        Text(text, Modifier.padding(vertical = 12.dp), color = dim, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
         if (add != null) Cta("Add videos", add)
     }
 }
@@ -369,7 +384,9 @@ fun Action(icon: ImageVector, label: String, tint: Color = Color.White, onClick:
 fun VideoCell(video: Video, selected: Boolean, onLong: () -> Unit = {}, onClick: () -> Unit) {
     Box(Modifier.aspectRatio(.75f).clip(RoundedCornerShape(12.dp)).combinedClickable(onLongClick = onLong, onClick = onClick)) {
         Thumbnail(video, Modifier.fillMaxSize())
-        Text(video.source, Modifier.align(Alignment.BottomStart).padding(6.dp), color = Color.White, style = MaterialTheme.typography.labelSmall)
+        Text(video.source, Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(6.dp))
+            .background(Color.Black.copy(alpha = .62f)).padding(horizontal = 6.dp, vertical = 2.dp),
+            color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1)
         if (selected) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)), Alignment.Center) { Icon(Icons.Filled.CheckCircle, "Selected", tint = Color.White) }
     }
 }

@@ -65,10 +65,12 @@ fun TikTokTab(label: String, on: Boolean, modifier: Modifier, click: () -> Unit)
     }
 
 @Composable
-fun PlusButton(onClick: () -> Unit) = Box(Modifier.size(46.dp, 30.dp).clickable(onClick = onClick)) {
-    Box(Modifier.fillMaxSize().offset(x = (-3).dp).background(Color(0xFF25F4EE), RoundedCornerShape(8.dp)))
-    Box(Modifier.fillMaxSize().offset(x = 3.dp).background(Color(0xFFFE2C55), RoundedCornerShape(8.dp)))
-    Box(Modifier.fillMaxSize().background(Color.White, RoundedCornerShape(8.dp)), Alignment.Center) { Icon(Icons.Filled.Add, "Add videos", Modifier.size(20.dp), tint = Color.Black) }
+fun PlusButton(onClick: () -> Unit) = Box(Modifier.size(56.dp, 44.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(46.dp, 30.dp)) {
+        Box(Modifier.fillMaxSize().offset(x = (-3).dp).background(Color(0xFF25F4EE), RoundedCornerShape(8.dp)))
+        Box(Modifier.fillMaxSize().offset(x = 3.dp).background(Color(0xFFFE2C55), RoundedCornerShape(8.dp)))
+        Box(Modifier.fillMaxSize().background(Color.White, RoundedCornerShape(8.dp)), Alignment.Center) { Icon(Icons.Filled.Add, "Add videos", Modifier.size(20.dp), tint = Color.Black) }
+    }
 }
 
 /* Each design composes its own app shell around the same content */
@@ -227,7 +229,7 @@ fun Preview(d: Design, dark: Boolean, width: Dp = 56.dp, height: Dp = 100.dp) {
     val c = d.scheme(dark)
     val shape = RoundedCornerShape(10.dp)
     Box(Modifier.size(width, height).clip(shape).background(c.background).border(1.dp, c.outline.copy(alpha = .6f), shape)) {
-        Box(Modifier.align(Alignment.Center).size(30.dp, 44.dp).clip(RoundedCornerShape(2.dp)).background(c.surfaceContainer))
+        Box(Modifier.align(Alignment.Center).size(width * .54f, height * .44f).clip(RoundedCornerShape(2.dp)).background(c.surfaceContainer))
         when (d.nav) {
             Nav.Bar -> Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(16.dp).background(c.surfaceContainer)) { Box(Modifier.align(Alignment.Center).size(18.dp, 7.dp).clip(CircleShape).background(c.secondaryContainer)) }
             Nav.Minimal, Nav.IconBar -> Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) { Box(Modifier.fillMaxWidth().height(1.dp).background(c.outline)); Box(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp).size(4.dp).clip(CircleShape).background(c.primary)) }

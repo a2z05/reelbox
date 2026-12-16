@@ -234,19 +234,20 @@ class Smart(private val context: Context) {
         } catch (e: Exception) { null } finally { runCatching { r.release() } }
     }
 
-    /* Zero-shot labels, plus tags you gave to near-identical videos, minus anything you rejected */
+    /* Zero-shot labels and near-identical tags, weighted by what the user tapped Right, Wrong or Never */
     private fun suggest(v: Video, e: FloatArray, store: Store): List<String> {
-        val never = store.get("aiNever", "").split(',').toSet()
+        val never = store.get("aiNever", "").split(',').filter { it.isNotBlank() }.toSet()
         val logits = labelEmb.map { dot(it, e) * 100f }
         val top = logits.max()
         val ex = logits.map { exp(it - top) }
         val sum = ex.sum()
-        val zero = LABELS.indices.sortedByDescending { logits[it] }.filter { ex[it] / sum > 0.12f }.map { LABELS[it] }
+        val zero = LABELS.indices.filter { ex[it] / sum > 0.12f }.map { LABELS[it] to (ex[it] / sum) }
         val near = emb.entries.filter { it.key != v.id }.map { it.key to dot(it.value, e) }.filter { it.second > .9f }.sortedByDescending { it.second }.take(5)
         val byId = store.videos.associateBy { it.id }
-        val inherited = near.flatMap { byId[it.first]?.tags ?: emptyList() }.groupingBy { it }.eachCount().filter { it.value >= 2 }.keys
+        val inherited = near.flatMap { byId[it.first]?.tags ?: emptyList() }.groupingBy { it }.eachCount().filter { it.value >= 2 }.keys.toList()
         val denied = near.flatMap { byId[it.first]?.aiDeny ?: emptyList() }.toSet() + v.aiDeny
-        return (inherited + zero).filter { it !in never && it !in denied && it !in v.tags }.distinct().take(3)
+        return Learn.pick(zero, inherited, Learn.decode(store.get("aiAccept", "")), Learn.decode(store.get("aiWrong", "")),
+            never, denied, (v.tags + v.aiTags).toSet())
     }
 
     fun indexAll(store: Store) {

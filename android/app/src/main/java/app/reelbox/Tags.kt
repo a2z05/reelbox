@@ -50,9 +50,21 @@ fun TagDialog(store: Store, video: Video, close: () -> Unit) {
                 ai.forEach { tag ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("#$tag", Modifier.weight(1f))
-                        TextButton({ text = (parseTags(text) + tag).distinct().joinToString(", "); ai = ai - tag }) { Text("Right") }
-                        TextButton({ video.aiDeny = video.aiDeny + tag; ai = ai - tag }) { Text("Wrong") }
-                        TextButton({ store.set("aiNever", (store.get("aiNever", "").split(',').filter { it.isNotBlank() } + tag).distinct().joinToString(",")); ai = ai - tag }) { Text("Never") }
+                        TextButton({
+                            store.set("aiAccept", Learn.bump(store.get("aiAccept", ""), tag))
+                            text = (parseTags(text) + tag).distinct().joinToString(", "); ai = ai - tag
+                        }) { Text("Right") }
+                        TextButton({
+                            video.aiDeny = (video.aiDeny + tag).distinct()
+                            store.set("aiWrong", Learn.bump(store.get("aiWrong", ""), tag))
+                            ai = ai - tag
+                        }) { Text("Wrong") }
+                        TextButton({
+                            store.videos.forEach { v -> v.aiTags = v.aiTags - tag }
+                            store.set("aiNever", (store.get("aiNever", "").split(',').filter { it.isNotBlank() } + tag).distinct().joinToString(","))
+                            store.set("aiWrong", Learn.bump(store.get("aiWrong", ""), tag))
+                            ai = ai - tag
+                        }) { Text("Never") }
                     }
                 }
             }
@@ -67,10 +79,18 @@ fun ManageTagsDialog(store: Store, close: () -> Unit) {
     var value by remember { mutableStateOf("") }
     val tags = store.allTags()
     val never = store.get("aiNever", "").split(',').filter { it.isNotBlank() }
+    val accepted = Learn.decode(store.get("aiAccept", ""))
+    val rejected = Learn.decode(store.get("aiWrong", ""))
     AlertDialog(close, title = { Text("Manage tags") },
         text = {
             LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                if (tags.isEmpty() && never.isEmpty()) item { Text("No tags yet. Add some from a video's menu.") }
+                if (tags.isEmpty() && never.isEmpty() && accepted.isEmpty() && rejected.isEmpty()) item { Text("No tags yet. Add some from a video's menu.") }
+                if (accepted.isNotEmpty() || rejected.isNotEmpty()) item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("AI feedback: ${accepted.values.sum()} kept, ${rejected.values.sum()} rejected", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        TextButton({ store.set("aiAccept", ""); store.set("aiWrong", "") }) { Text("Reset") }
+                    }
+                }
                 items(tags.size) { i ->
                     val (tag, n) = tags[i]
                     Row(verticalAlignment = Alignment.CenterVertically) {

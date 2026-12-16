@@ -24,8 +24,10 @@ copying files you already have.
 
 **Tags and smart search**
 - Add your own tags; the on-device AI suggests more
-- Correct a suggestion with Right / Wrong / Never, and it stops coming back
+- Corrections teach the suggester: **Right** boosts a label, **Wrong** lowers it and retires it
+  after three rejections, **Never** removes it across the library
 - Rename, merge or delete tags across the whole library
+- Manage tags shows how much feedback the AI has learned and lets you reset it
 
 **Importing**
 - Pick from your phone's gallery, link a folder, or choose individual files
@@ -92,6 +94,15 @@ It uses OpenAI CLIP ViT-B/32 (MIT licence) via the int8 ONNX export by Xenova, r
 Runtime. Analysis happens entirely on the phone — nothing is uploaded, and you can delete the model
 at any time without losing your tags.
 
+Suggestions are weighted by your feedback, stored on-device as counts per tag:
+
+- **Right** adds the tag to the video and gives the label a small boost
+- **Wrong** denies the label on that video and gives it a penalty
+- **Never** denies it everywhere, removes it from existing videos and blocks future suggestions
+- Three Wrongs retire a label without blocking it for good
+
+*Manage tags* shows the totals and can reset the learned weights.
+
 ## Architecture
 
 ```
@@ -104,8 +115,11 @@ android/app/src/main/java/app/reelbox/
   Design.kt         the ten design presets
   Data.kt           store, video model, import, scan, ranking, backup
   Budget.kt         data-budget arithmetic (pure, unit tested)
+  Learn.kt          AI feedback weights for tag suggestions (pure, unit tested)
   Smart.kt          on-device CLIP indexing and smart search
   Tags.kt           tag editing, renaming, merging
+  Polish.kt         launch splash and thumbnail skeleton
+  Fun.kt            empty-state lines and the search easter egg
   Wizard.kt         first-run setup
   Update.kt         GitHub Releases update check
   KeepAlive.kt      background playback service

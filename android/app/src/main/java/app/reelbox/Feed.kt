@@ -18,6 +18,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -70,13 +71,20 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
     var subTarget by remember { mutableStateOf<Video?>(null) }
     var tagFor by remember { mutableStateOf<Video?>(null) }
     fun tint(on: Boolean) = Color.White.copy(alpha = if (on) 1f else .5f)
+    val quip = remember(feed) {
+        when {
+            feed == "liked" -> Fun.LIKED_EMPTY.random()
+            feed.startsWith("c:") -> Fun.COLLECTION_EMPTY.random()
+            else -> Fun.FEED_EMPTY.random()
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (queue.isEmpty()) {
             CompositionLocalProvider(LocalContentColor provides Color.White) {
                 Empty(
                     when { feed == "liked" -> "No likes yet"; feed.startsWith("c:") -> "This collection is empty"; else -> "Add your videos" },
-                    if (feed == "liked") "Double tap a video to like it." else "Everything plays offline.", if (feed.isEmpty()) add else null)
+                    quip, if (feed.isEmpty()) add else null, onDark = true)
             }
         } else key(feed, store.revision) {
             val pager = rememberPagerState { queue.size }
@@ -250,10 +258,15 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
             Text("${holding}×", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
         }
 
+        /* Scrim so white captions and icons stay readable over bright frames */
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(240.dp)
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .72f)))))
         Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 48.dp + bottom), Arrangement.spacedBy(10.dp), Alignment.End) {
-            (video.tags + video.aiTags).take(3).forEach { t ->
-                Text("#$t", Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .38f)).clickable { onTag(t) }.padding(horizontal = 9.dp, vertical = 4.dp),
-                    color = Color.White.copy(alpha = if (t in video.tags) 1f else .7f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            (video.tags + video.aiTags).distinct().take(3).forEach { t ->
+                Box(Modifier.heightIn(min = 44.dp).clickable { onTag(t) }, contentAlignment = Alignment.Center) {
+                    Text("#$t", Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .68f)).padding(horizontal = 10.dp, vertical = 5.dp),
+                        color = if (t in video.tags) Color.White else Color.White.copy(alpha = .85f), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
             }
             Action(if (video.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (video.liked) "Unlike" else "Like", if (video.liked) design.like else Color.White) { like(!video.liked); buzz() }
             Action(if (design.feed == FeedStyle.Instagram) Icons.AutoMirrored.Filled.Send else Icons.Filled.Share, "Share") { send(activity, video.uri, "video/*") }

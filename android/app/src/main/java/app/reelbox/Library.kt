@@ -92,11 +92,15 @@ fun Library(store: Store, add: () -> Unit, design: Design) {
         }
 
     Column(Modifier.padding(horizontal = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Library", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-            IconButton(add) { Icon(Icons.Filled.Add, "Add videos") }
+        Row(Modifier.padding(top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Library", style = MaterialTheme.typography.headlineMedium)
+                Text("${store.videos.size} videos  ·  ${store.videos.count { it.liked }} liked  ·  ${shown.size} shown",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+            FilledTonalIconButton(add, Modifier.size(48.dp)) { Icon(Icons.Filled.Add, "Add videos") }
         }
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, shape = MaterialTheme.shapes.extraLarge,
             placeholder = { Text(if (smart) "Describe a video, like cat on a sofa" else "Search names and tags") },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             trailingIcon = {

@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -19,10 +21,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
@@ -88,9 +93,11 @@ fun Section(d: Design, title: String, content: @Composable ColumnScope.() -> Uni
             Text(title.uppercase(), Modifier.padding(vertical = 10.dp), style = MaterialTheme.typography.titleLarge)
             Column(content = content)
         }
-        else -> {
-            Text(title, Modifier.padding(16.dp, 16.dp, 16.dp, 4.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
-            Column(content = content)
+        else -> Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Text(title, Modifier.padding(start = 8.dp, top = 8.dp, bottom = 6.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+            Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(content = content)
+            }
         }
     }
 }
@@ -114,6 +121,12 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
             photoVersion++
         }
     }
+    /* name is local state and commits on focus loss or leave, so typing does not rewrite the library file each key */
+    var name by remember { mutableStateOf(store.get("name", "")) }
+    val latestName by rememberUpdatedState(name)
+    val focus = LocalFocusManager.current
+    fun commitName() { if (latestName != store.get("name", "")) store.set("name", latestName.take(24)) }
+    DisposableEffect(Unit) { onDispose { if (latestName != store.get("name", "")) store.set("name", latestName.take(24)) } }
 
     @Composable
     fun row(title: String, sub: String, icon: ImageVector? = null, onClick: () -> Unit) {
@@ -140,13 +153,20 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)
                     .clickable { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Alignment.Center) {
                     if (photo != null) Image(photo, "Profile photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     else Icon(Icons.Filled.Person, "Add photo")
+                    Box(Modifier.align(Alignment.BottomEnd).size(24.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), Alignment.Center) {
+                        Icon(Icons.Filled.PhotoCamera, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimary)
+                    }
                 }
-                OutlinedTextField(store.get("name", ""), { store.set("name", it.take(24)) }, Modifier.padding(start = 16.dp), label = { Text("Your name") }, singleLine = true)
+                OutlinedTextField(name, { name = it.take(24) },
+                    Modifier.weight(1f).padding(start = 16.dp).onFocusChanged { if (!it.isFocused) commitName() },
+                    label = { Text("Your name") }, singleLine = true, shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { commitName(); focus.clearFocus() }))
             }
             Section(design, "Videos") {
                 row("Add videos", "${store.videos.size} added, ${store.videos.count { it.liked }} liked", Icons.Filled.Add, add)
@@ -158,7 +178,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                     store.set("importMode", if (store.get("importMode", "keep") == "copy") "keep" else "copy")
                 }
                 row("Manage tags", "Rename, merge or delete", Icons.Filled.Edit) { manageTags = true }
-                row("Run setup again", "Look, profile and import", Icons.Filled.Tune) { store.set("setup", "show") }
+                row("Setup wizard", "Optional. Pick a look, profile and import again", Icons.Filled.Tune) { store.set("setup", "show") }
             }
             Section(design, "Appearance") {
                 row("Design", design.name, Icons.Filled.Palette, openDesign)

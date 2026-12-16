@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -169,11 +170,26 @@ fun m3Scheme(store: Store, dark: Boolean, context: android.content.Context): Col
     val accent = when (name) { "Blue" -> Color(0xFF8AB4F8); "Warm" -> Color(0xFFFFB77C); else -> Color(0xFFE2E2E2) }
     return when {
         name == "Material You" && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> darkColorScheme(primary = accent, onPrimary = Color.Black, secondaryContainer = accent.copy(alpha = .25f), onSecondaryContainer = Color.White,
-            background = Color.Black, surface = Color.Black, surfaceContainer = Color(0xFF141414), surfaceContainerLow = Color(0xFF101010))
+        dark -> darkColorScheme(
+            primary = accent, onPrimary = Color.Black, primaryContainer = accent.copy(alpha = .22f), onPrimaryContainer = Color.White,
+            secondary = accent.copy(alpha = .82f), onSecondary = Color.Black, secondaryContainer = accent.copy(alpha = .22f), onSecondaryContainer = Color.White,
+            background = Color(0xFF0B0B0D), onBackground = Color(0xFFECECEE),
+            surface = Color(0xFF0B0B0D), onSurface = Color(0xFFECECEE), onSurfaceVariant = Color(0xFFB9BAC0), surfaceTint = accent,
+            surfaceContainerLowest = Color(0xFF070708), surfaceContainerLow = Color(0xFF111113), surfaceContainer = Color(0xFF17171A),
+            surfaceContainerHigh = Color(0xFF1E1E22), surfaceContainerHighest = Color(0xFF28282D),
+            surfaceDim = Color(0xFF0B0B0D), surfaceBright = Color(0xFF2E2E33),
+            outline = Color(0xFF48484F), outlineVariant = Color(0xFF2C2C32), scrim = Color.Black)
         else -> {
             val strong = when (name) { "Blue" -> Color(0xFF1A5FB4); "Warm" -> Color(0xFF8B4F1D); else -> Color(0xFF222222) }
-            lightColorScheme(primary = strong, secondaryContainer = strong.copy(alpha = .15f), onSecondaryContainer = Color.Black)
+            lightColorScheme(
+                primary = strong, onPrimary = Color.White, primaryContainer = strong.copy(alpha = .14f), onPrimaryContainer = strong,
+                secondary = strong, onSecondary = Color.White, secondaryContainer = strong.copy(alpha = .12f), onSecondaryContainer = strong,
+                background = Color(0xFFFAFAFB), onBackground = Color(0xFF1A1A1C),
+                surface = Color(0xFFFAFAFB), onSurface = Color(0xFF1A1A1C), onSurfaceVariant = Color(0xFF5A5B60), surfaceTint = strong,
+                surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF5F5F7), surfaceContainer = Color(0xFFEFEFF2),
+                surfaceContainerHigh = Color(0xFFE8E8EC), surfaceContainerHighest = Color(0xFFE0E0E5),
+                surfaceDim = Color(0xFFDADADF), surfaceBright = Color.White,
+                outline = Color(0xFF76767D), outlineVariant = Color(0xFFD5D5DB), scrim = Color.Black)
         }
     }
 }
@@ -260,8 +276,9 @@ fun App(store: Store, activity: MainActivity) {
             Box(Modifier.fillMaxSize().then(if (c.design.dots && c.tab != 0) Modifier.dotGrid(MaterialTheme.colorScheme.onSurface.copy(alpha = .18f)) else Modifier)) {
                 when (c.tab) {
                     0 -> Feed(store, activity, add, c.top, c.bottom, c.design)
-                    1 -> Box(Modifier.padding(top = c.top, bottom = c.bottom)) { Library(store, add, c.design) }
-                    else -> Box(Modifier.padding(top = c.top, bottom = c.bottom)) {
+                    /* extra bottom room so the last row clears the floating add button */
+                    1 -> Box(Modifier.padding(top = c.top, bottom = c.bottom + if (c.design.fab) 76.dp else 0.dp)) { Library(store, add, c.design) }
+                    else -> Box(Modifier.padding(top = c.top, bottom = c.bottom + if (c.design.fab) 76.dp else 0.dp)) {
                         SettingsScreen(store, activity, add, { backup = true }, { restore.launch(arrayOf("application/zip")) }, { picker = true })
                     }
                 }
@@ -382,12 +399,19 @@ fun Action(icon: ImageVector, label: String, tint: Color = Color.White, onClick:
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 fun VideoCell(video: Video, selected: Boolean, onLong: () -> Unit = {}, onClick: () -> Unit) {
-    Box(Modifier.aspectRatio(.75f).clip(RoundedCornerShape(12.dp)).combinedClickable(onLongClick = onLong, onClick = onClick)) {
+    Box(Modifier.aspectRatio(.75f).clip(MaterialTheme.shapes.medium).combinedClickable(onLongClick = onLong, onClick = onClick)) {
         Thumbnail(video, Modifier.fillMaxSize())
-        Text(video.source, Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(6.dp))
-            .background(Color.Black.copy(alpha = .62f)).padding(horizontal = 6.dp, vertical = 2.dp),
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(40.dp)
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .6f)))))
+        Text(video.source, Modifier.align(Alignment.BottomStart).padding(6.dp).clip(MaterialTheme.shapes.extraSmall)
+            .background(Color.Black.copy(alpha = .55f)).padding(horizontal = 6.dp, vertical = 2.dp),
             color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-        if (selected) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .5f)), Alignment.Center) { Icon(Icons.Filled.CheckCircle, "Selected", tint = Color.White) }
+        if (video.duration > 0) Text(clock(video.duration), Modifier.align(Alignment.BottomEnd).padding(6.dp)
+            .clip(MaterialTheme.shapes.extraSmall).background(Color.Black.copy(alpha = .55f)).padding(horizontal = 5.dp, vertical = 2.dp),
+            color = Color.White, style = MaterialTheme.typography.labelSmall)
+        if (selected) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = .38f)), Alignment.Center) {
+            Icon(Icons.Filled.CheckCircle, "Selected", tint = Color.White)
+        }
     }
 }
 

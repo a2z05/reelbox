@@ -50,25 +50,37 @@ copying files you already have.
 - It works out how many fit — and trims the length instead of quietly going over
 - Shows how many of your own videos fit in the same budget
 
+**Setup and settings**
+- The setup wizard is optional: **Skip** is always in the header, and Back on the first step leaves
+  it too
+- Every wizard choice lives in Settings — design, mode, colour, profile, import mode, linked
+  folders, playback, gestures, feed and privacy
+- Reopen the wizard any time from *Settings → Setup wizard* to see the whole flow again
+- An add button sits on screen in every design: a floating button in nine of them, the centre plus
+  in TikTok style and a circle in the Nothing dock
+- Profile name is saved when you leave the field, not on every keystroke
+
 ## Designs
 
-Ten complete interfaces, switched from Settings or the setup wizard:
+Ten complete interfaces, picked from a two-column card grid with live mini previews in Settings or
+the setup wizard:
 
 | Design | Character |
 | --- | --- |
-| **Material 3** | Google's system — dynamic color, tonal surfaces, bottom navigation |
-| **Material 3 Expressive** | Bolder shapes, emphasized type, floating toolbar, wavy progress |
-| **TikTok style** | Black stage, text tabs with a centre plus, caption over the video |
-| **Instagram style** | Icon-only bar, Reels title with dropdown, hairline grids |
-| **Fluent 2** | Microsoft's system — tab bar, bordered cards, list browsing |
-| **Geist** | Developer minimal — monochrome, hairline borders, monospace data |
-| **Carbon** | IBM's system — header tabs, square corners, clear data hierarchy |
-| **Cupertino** | Calm and rounded — floating tab bar over the content |
-| **Noir** | Deep charcoal, grayscale, hairline details |
-| **Nothing** | Pure black and white, dot-matrix type, dotted background |
+| **Material 3** | Google's system — dynamic color, tonal cards, bottom navigation, floating add button |
+| **Material 3 Expressive** | Bolder shapes, emphasized type, floating toolbar, wavy progress, round add button |
+| **TikTok style** | Black stage, text tabs with a centre plus, underlined tabs, caption over the video |
+| **Instagram style** | Icon-only bar with active dots, Reels title with dropdown, hairline grids |
+| **Fluent 2** | Microsoft's system — tonal tab bar with pill indicator, bordered cards, list browsing |
+| **Geist** | Developer minimal — monochrome, hairline borders, monospace labels and data |
+| **Carbon** | IBM's system — dark header tabs, square corners, mono labels, clear data hierarchy |
+| **Cupertino** | Calm and rounded — floating pill tab bar, circular add button |
+| **Noir** | Deep charcoal, grayscale, hairline details, icon-only bar with active dot |
+| **Nothing** | Pure black and white, dot-matrix type, dotted background, round dock with add circle |
 
-Each design has its own navigation shell, shapes, typography and colour scheme. Switching keeps
-your feed position and library state.
+Each design has its own navigation shell, shapes, typography, colour roles and feed treatment.
+Switching keeps your feed position and library state. The feed action rail and seek bar lift out of
+the way of the add button, and the library and settings lists leave room at the bottom for it.
 
 ## Install
 
@@ -111,8 +123,8 @@ android/app/src/main/java/app/reelbox/
   Feed.kt           vertical pager, player, gestures, overlays
   Library.kt        search, filters, sorting, selection
   Settings.kt       settings rows and dialogs
-  Shell.kt          navigation shells and the design preview
-  Design.kt         the ten design presets
+  Shell.kt          navigation shells, add button, mini previews and design picker
+  Design.kt         the ten design presets and colour roles
   Data.kt           store, video model, import, scan, ranking, backup
   Budget.kt         data-budget arithmetic (pure, unit tested)
   Learn.kt          AI feedback weights for tag suggestions (pure, unit tested)

@@ -84,18 +84,19 @@ fun Wizard(store: Store, activity: MainActivity, phone: () -> Unit, link: () -> 
     /* name lives in local state so typing never writes the library file on every keystroke */
     var name by remember { mutableStateOf(store.get("name", "")) }
     fun commitName() { if (name != store.get("name", "")) store.set("name", name.take(24)) }
-    BackHandler(step > 0) { commitName(); step-- }
+    /* back on the first step leaves setup too, so the wizard never traps anyone */
+    BackHandler { commitName(); if (step > 0) step-- else finish() }
 
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
-        /* header: step dots + progress */
-        Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
+        /* header: title, step count, always-visible skip and progress */
+        Column(Modifier.padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Reelsbox", Modifier.weight(1f), color = scheme.primary, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("${step + 1} / ${STEPS.size}", color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                Text("${step + 1} / ${STEPS.size}", Modifier.padding(end = 4.dp), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                TextButton({ commitName(); finish() }) { Text("Skip") }
             }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 repeat(STEPS.size) { i ->
                     Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp))
                         .background(if (i <= step) scheme.primary else scheme.onSurface.copy(alpha = .15f)))
@@ -119,7 +120,8 @@ fun Wizard(store: Store, activity: MainActivity, phone: () -> Unit, link: () -> 
         /* footer */
         Surface(color = scheme.background, tonalElevation = 0.dp) {
             Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ commitName(); if (step == 0) finish() else step-- }) { Text(if (step == 0) "Skip setup" else "Back") }
+                if (step > 0) TextButton({ commitName(); step-- }) { Text("Back") }
+                else Text("Editable later in Settings", Modifier.padding(start = 12.dp), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 Spacer(Modifier.weight(1f))
                 Cta(if (step == last) "Start watching" else "Next", { commitName(); if (step == last) finish() else step++ })
             }

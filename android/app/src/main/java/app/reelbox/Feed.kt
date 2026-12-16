@@ -250,6 +250,9 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
                 },
                 onPress = { tryAwaitRelease(); holding = 0f; player.setPlaybackSpeed(store.get("speed", "1").toFloat()) })
         })
+        /* Scrim so the feed tabs stay readable over bright frames */
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(120.dp)
+            .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .55f), Color.Transparent))))
         if (heart.value > 0f) Icon(Icons.Filled.Favorite, null, Modifier.align(Alignment.Center).size(120.dp).scale(heart.value), tint = design.like)
         /* so a held edge never looks like a freeze: say the speed out loud */
         if (holding > 0f) Row(Modifier.align(Alignment.Center).clip(CircleShape).background(Color.Black.copy(alpha = .6f)).padding(horizontal = 18.dp, vertical = 10.dp),
@@ -261,7 +264,8 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
         /* Scrim so white captions and icons stay readable over bright frames */
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(240.dp)
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .72f)))))
-        Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 48.dp + bottom), Arrangement.spacedBy(10.dp), Alignment.End) {
+        /* lifted clear of the floating add button on designs that have one */
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 48.dp + bottom + if (design.fab) 78.dp else 0.dp), Arrangement.spacedBy(10.dp), Alignment.End) {
             (video.tags + video.aiTags).distinct().take(3).forEach { t ->
                 Box(Modifier.heightIn(min = 44.dp).clickable { onTag(t) }, contentAlignment = Alignment.Center) {
                     Text("#$t", Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .68f)).padding(horizontal = 10.dp, vertical = 5.dp),
@@ -274,7 +278,7 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = bottom)) {
             Caption(design, video, active, position, player)
-            Box(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().padding(end = if (design.fab) 72.dp else 0.dp)) {
                 if (design.expressive) LinearWavyProgressIndicator(progress = { if (active) position else 0f },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).align(Alignment.Center), color = Color.White, trackColor = Color.White.copy(alpha = .3f))
                 Slider(if (active) position else 0f, { if (player.duration > 0) player.seekTo((it * player.duration).toLong()) },
@@ -338,10 +342,22 @@ fun BoxScope.FeedTop(design: Design, feed: String, setFeed: (String) -> Unit, st
                 DropdownMenu(menu, { menu = false }) { options.drop(2).forEach { (k, name) -> DropdownMenuItem({ Text(name) }, { setFeed(k); menu = false }) } }
             }
         }
-        FeedStyle.Standard -> Row(Modifier.align(Alignment.TopCenter).padding(top = top), verticalAlignment = Alignment.CenterVertically) {
-            options.take(2).forEach { (k, name) -> TextButton({ setFeed(k) }) { Text(name, color = tint(feed == k)) } }
+        FeedStyle.Standard -> Row(Modifier.align(Alignment.TopCenter).padding(top = top, start = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            options.take(2).forEach { (k, name) ->
+                val on = feed == k
+                TextButton({ setFeed(k) }) {
+                    Text(name, color = if (on) Color.White else Color.White.copy(alpha = .62f), fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                }
+            }
             if (options.size > 2) Box {
-                TextButton({ menu = true }) { Text(options.find { it.first == feed && it.first.length > 1 && it.first != "liked" }?.second ?: "More", color = tint(feed.startsWith("c:") || feed.startsWith("t:"))) }
+                val on = feed.startsWith("c:") || feed.startsWith("t:")
+                TextButton({ menu = true }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(options.find { it.first == feed && it.first.length > 1 && it.first != "liked" }?.second ?: "More",
+                            color = tint(on), fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+                        Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.size(18.dp), tint = tint(on))
+                    }
+                }
                 DropdownMenu(menu, { menu = false }) { options.drop(2).forEach { (k, name) -> DropdownMenuItem({ Text(name) }, { setFeed(k); menu = false }) } }
             }
         }

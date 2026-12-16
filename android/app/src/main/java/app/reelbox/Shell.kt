@@ -51,7 +51,7 @@ fun FilterTag(selected: Boolean, label: String, onClick: () -> Unit) {
 
 @Composable
 fun Cta(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    if (LocalDesign.current.expressive) Button(onClick, modifier, shapes = ButtonDefaults.shapes()) { Text(text) }
+    if (LocalDesign.current.expressive) Button(onClick, shapes = ButtonDefaults.shapes(), modifier = modifier) { Text(text) }
     else Button(onClick, modifier) { Text(text) }
 }
 

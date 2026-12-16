@@ -25,7 +25,7 @@ object Guard {
     const val TRACE = "trace"
     const val CRASH = "crash"
     const val STALL = "stall"
-    const val RESET_KEYS = listOf("design", "mode", "textSize", "color", "reduceMotion", "lock", "secure", "orientation", "background")
+    val RESET_KEYS = listOf("design", "mode", "textSize", "color", "reduceMotion", "lock", "secure", "orientation", "background")
     private const val BOOT = "boot.txt"
     private const val LAST = "last-problem.txt"
     private const val STALL_FILE = "stall.txt"

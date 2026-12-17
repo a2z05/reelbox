@@ -1,0 +1,4 @@
+*.p12
+android/app/build/
+android/app/src/main/assets/
+.gradle/

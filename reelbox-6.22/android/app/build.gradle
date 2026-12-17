@@ -1,0 +1,50 @@
+plugins {
+  id 'com.android.application' version '9.5.3'
+  id 'org.jetbrains.kotlin.plugin.compose' version '2.4.20'
+}
+android {
+  namespace = 'app.reelbox'
+  compileSdk {
+    version = release(37) {
+      minorApiLevel = 1
+    }
+  }
+  defaultConfig {
+    applicationId = 'app.reelbox'
+    minSdk = 29
+    targetSdk = 34
+    ndk { abiFilters.add('arm64-v8a') }
+    versionCode = ((project.findProperty('vc') ?: '1') as int)
+    versionName = "6.${versionCode}"
+  }
+  signingConfigs {
+    debug {
+      storeFile = file('../key.p12')
+      storeType = 'pkcs12'
+      storePassword = System.getenv('KEY_PASS')
+      keyAlias = 'reelbox'
+      keyPassword = System.getenv('KEY_PASS')
+    }
+  }
+  buildFeatures { compose = true }
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+  }
+  testOptions { unitTests.returnDefaultValues = true }
+}
+kotlin {
+  compilerOptions {
+    freeCompilerArgs.addAll('-opt-in=androidx.compose.material3.ExperimentalMaterial3ExpressiveApi', '-opt-in=androidx.compose.material3.ExperimentalMaterial3Api', '-opt-in=androidx.compose.foundation.ExperimentalFoundationApi')
+  }
+}
+dependencies {
+  implementation platform('androidx.compose:compose-bom:2026.11.01')
+  implementation 'androidx.compose.material3:material3'
+  implementation 'androidx.compose.material:material-icons-extended'
+  implementation 'androidx.activity:activity-compose:1.13.0'
+  implementation 'androidx.media3:media3-exoplayer:1.5.1'
+  implementation 'androidx.media3:media3-ui:1.5.1'
+  implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
+  testImplementation 'junit:junit:4.13.2'
+}

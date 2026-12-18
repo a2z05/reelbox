@@ -85,7 +85,7 @@ class Smart(private val context: Context) {
     private var text: OrtSession? = null
     private var tokenizer: ClipTokenizer? = null
     private var labelEmb: List<FloatArray> = emptyList()
-    private val emb: MutableMap<Long, FloatArray> = java.util.concurrent.ConcurrentHashMap()
+    private val emb = java.util.concurrent.ConcurrentHashMap<Long, FloatArray>()
     @Volatile private var proto: Map<String, FloatArray> = emptyMap()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null

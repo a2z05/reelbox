@@ -19,6 +19,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import com.kashif_e.backdrop.backdrops.layerBackdrop
+import com.kashif_e.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -72,18 +75,31 @@ fun PlusButton(onClick: () -> Unit) = Box(Modifier.size(46.dp, 30.dp).clickable(
 /* Each design composes its own app shell around the same content */
 @Composable
 fun Shell(d: Design, tab: Int, onTab: (Int) -> Unit, onAdd: () -> Unit, content: @Composable () -> Unit) {
+    val glass = LocalGlass.current
+    if (!glass.nav && !glass.volume) { PlainShell(d, tab, onTab, onAdd, content); return }
+    val backdrop = rememberLayerBackdrop()
+    val activity = LocalContext.current as MainActivity
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) { if (glass.nav) content() else PlainShell(d, tab, onTab, onAdd, content) }
+        if (glass.nav) GlassNav(d, tab, onTab, backdrop, Modifier.align(Alignment.BottomCenter))
+        if (glass.volume) VolumePanel(activity, backdrop)
+    }
+}
+
+@Composable
+fun PlainShell(d: Design, tab: Int, onTab: (Int) -> Unit, onAdd: () -> Unit, content: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     when (d.nav) {
         Nav.Bar -> Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) { content() }
-            NavigationBar { TABS.forEachIndexed { i, (l, ic) -> NavigationBarItem(tab == i, { onTab(i) }, { Icon(ic, null) }, label = { Text(l) }) } }
+            NavigationBar { TABS.forEachIndexed { i, (l, ic) -> NavigationBarItem(tab == i, { onTab(i) }, { GlyphIcon(d.glyphs().nav(i, tab == i), null) }, label = { Text(l) }) } }
         }
         Nav.Toolbar -> Box(Modifier.fillMaxSize()) {
             content()
             HorizontalFloatingToolbar(expanded = true, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp)) {
                 TABS.forEachIndexed { i, (l, ic) ->
                     ToggleButton(checked = tab == i, onCheckedChange = { onTab(i) }) {
-                        Icon(ic, if (tab == i) null else l)
+                        GlyphIcon(d.glyphs().nav(i, tab == i), if (tab == i) null else l)
                         if (tab == i) { Spacer(Modifier.width(8.dp)); Text(l) }
                     }
                 }
@@ -141,7 +157,7 @@ fun Shell(d: Design, tab: Int, onTab: (Int) -> Unit, onAdd: () -> Unit, content:
                     TABS.forEachIndexed { i, (l, ic) ->
                         val tint = if (tab == i) scheme.primary else scheme.onSurfaceVariant
                         Column(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).clickable { onTab(i) }.padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(ic, null, tint = tint)
+                            GlyphIcon(d.glyphs().nav(i, tab == i), null, tint = tint)
                             Text(l, color = tint, style = MaterialTheme.typography.labelSmall)
                         }
                     }
@@ -161,19 +177,21 @@ fun Shell(d: Design, tab: Int, onTab: (Int) -> Unit, onAdd: () -> Unit, content:
             Row(Modifier.fillMaxWidth().background(scheme.background).navigationBarsPadding().height(52.dp)) {
                 TABS.forEachIndexed { i, (l, ic) ->
                     Box(Modifier.weight(1f).fillMaxHeight().clickable { onTab(i) }, Alignment.Center) {
-                        Icon(if (tab == i) ic else TABS_OUT[i], l, Modifier.size(28.dp), tint = scheme.onSurface)
+                        GlyphIcon(d.glyphs().nav(i, tab == i), l, Modifier.size(28.dp), scheme.onSurface)
                     }
                 }
             }
         }
         Nav.Dock -> Box(Modifier.fillMaxSize()) {
             content()
-            Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp), Arrangement.spacedBy(16.dp)) {
-                TABS.forEachIndexed { i, (l, ic) ->
+            val g = d.glyphs()
+            Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp)
+                .clip(CircleShape).background(scheme.background).border(1.dp, scheme.onSurface.copy(alpha = .45f), CircleShape).padding(6.dp), Arrangement.spacedBy(6.dp)) {
+                TABS.forEachIndexed { i, (l, _) ->
                     val on = tab == i
-                    Box(Modifier.size(52.dp).clip(CircleShape).background(if (on) scheme.onSurface else scheme.background)
-                        .border(1.dp, scheme.onSurface.copy(alpha = .5f), CircleShape).clickable { onTab(i) }, Alignment.Center) {
-                        Icon(ic, l, tint = if (on) scheme.background else scheme.onSurface)
+                    Box(Modifier.size(52.dp).clip(CircleShape).background(if (on) scheme.onSurface else Color.Transparent).clickable { onTab(i) }, Alignment.Center) {
+                        GlyphIcon(g.nav(i, on), l, Modifier.size(26.dp), if (on) scheme.background else scheme.onSurface)
+                        if (on) Box(Modifier.align(Alignment.TopEnd).padding(7.dp).size(7.dp).clip(CircleShape).background(Color(0xFFD71921)))
                     }
                 }
             }

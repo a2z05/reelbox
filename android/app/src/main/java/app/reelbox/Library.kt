@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
@@ -35,7 +36,7 @@ fun CollectionDialog(store: Store, ids: List<Long>, close: () -> Unit) {
 private val SORTS = listOf("Newest", "Oldest", "Name", "Longest", "Largest", "Last played", "Most played")
 
 @Composable
-fun Library(store: Store, add: () -> Unit, design: Design, bottom: Dp = 0.dp) {
+fun Library(store: Store, add: () -> Unit, design: Design, bottom: Dp = 0.dp, budget: () -> Unit = {}) {
     var filter by remember { mutableStateOf("All") }
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf("Newest") }
@@ -94,6 +95,7 @@ fun Library(store: Store, add: () -> Unit, design: Design, bottom: Dp = 0.dp) {
     Column(Modifier.padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Library", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+            IconButton(budget) { Icon(Icons.Filled.CloudDownload, "Download on a data budget") }
             IconButton(add) { Icon(Icons.Filled.Add, "Add videos") }
         }
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,

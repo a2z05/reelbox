@@ -45,6 +45,7 @@ dependencies {
   implementation 'androidx.activity:activity-compose:1.13.0'
   implementation 'androidx.media3:media3-exoplayer:1.5.1'
   implementation 'androidx.media3:media3-ui:1.5.1'
+  implementation 'io.github.kashif-mehmood-km:backdrop:0.0.1-alpha02'
   implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.22.0'
   testImplementation 'junit:junit:4.13.2'
 }

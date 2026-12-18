@@ -1,7 +1,10 @@
 package app.reelbox
 
 import android.content.Intent
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
+import android.view.KeyEvent
+import com.kashif_e.backdrop.Backdrop
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -70,6 +73,23 @@ class MainActivity : ComponentActivity() {
     lateinit var store: Store
     lateinit var smart: Smart
     val budget by lazy { BudgetRunner(this, store) }
+    var volTick by mutableIntStateOf(0)
+    var volume by mutableFloatStateOf(0f)
+
+    /* With the glass volume panel on, the volume keys are ours and the system bar stays hidden */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (glassCfg(store).volume && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            val am = getSystemService(AudioManager::class.java)
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
+            volume = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            volTick++
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean =
+        if (glassCfg(store).volume && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) true else super.onKeyUp(keyCode, event)
     var locked by mutableStateOf(false)
     private var asking = false
 
@@ -163,7 +183,7 @@ fun Theme(store: Store, content: @Composable () -> Unit) {
     }
     val scale = when (store.get("textSize", "Default")) { "Small" -> .9f; "Large" -> 1.15f; "Huge" -> 1.3f; else -> 1f }
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * scale), LocalDesign provides design) {
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * scale), LocalDesign provides design, LocalGlass provides glassCfg(store)) {
         if (design.expressive) MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), shapes = design.shapes, typography = design.typography, content = content)
         else MaterialTheme(colorScheme = scheme, shapes = design.shapes, typography = design.typography, content = content)
     }
@@ -256,18 +276,19 @@ fun App(store: Store, activity: MainActivity) {
 
     val design = designOf(store.get("design", "m3"))
     var picker by remember { mutableStateOf(false) }
+    var budgetOpen by remember { mutableStateOf(false) }
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val ctx = Ctx(
         tab, if (design.nav == Nav.Header) 0.dp else status + (if (design.nav == Nav.Tabs) 48.dp else 0.dp),
-        when (design.nav) { Nav.Tabs, Nav.Header -> navInset; Nav.Floating, Nav.Toolbar -> navInset + 88.dp; Nav.Dock -> navInset + 84.dp; else -> 0.dp }, busy.isNotEmpty(), design)
+        if (glassCfg(store).nav) navInset + 88.dp else when (design.nav) { Nav.Tabs, Nav.Header -> navInset; Nav.Floating, Nav.Toolbar -> navInset + 88.dp; Nav.Dock -> navInset + 84.dp; else -> 0.dp }, busy.isNotEmpty(), design)
     /* movable, so switching design keeps the feed, scroll position and library state */
     val body = remember {
         movableContentOf { c: Ctx ->
             Box(Modifier.fillMaxSize().then(if (c.design.dots && c.tab != 0) Modifier.dotGrid(MaterialTheme.colorScheme.onSurface.copy(alpha = .18f)) else Modifier)) {
                 when (c.tab) {
                     0 -> Feed(store, activity, add, c.top, c.bottom, c.design)
-                    1 -> Box(Modifier.padding(top = c.top)) { Library(store, add, c.design, c.bottom) }
+                    1 -> Box(Modifier.padding(top = c.top)) { Library(store, add, c.design, c.bottom) { budgetOpen = true } }
                     else -> Box(Modifier.padding(top = c.top)) {
                         SettingsScreen(store, activity, add, { backup = true }, { restore.launch(arrayOf("application/zip")) }, { picker = true }, c.bottom)
                     }
@@ -283,8 +304,9 @@ fun App(store: Store, activity: MainActivity) {
         if (wizard) Wizard(store, activity, addFromPhone, { linkFolder.launch(null) }, { chooseFiles.launch(arrayOf("video/*")) }) { store.set("setup", "done"); wizard = false }
         else Shell(design, tab, { tab = it }, add) { body(ctx) }
     }
-    if (methods) AddMethods({ methods = false }, { methods = false; addFromPhone() }, { methods = false; linkFolder.launch(null) }, { methods = false; chooseFiles.launch(arrayOf("video/*")) })
+    if (methods) AddMethods({ methods = false }, { methods = false; addFromPhone() }, { methods = false; linkFolder.launch(null) }, { methods = false; chooseFiles.launch(arrayOf("video/*")) }, { methods = false; budgetOpen = true })
     if (picker) DesignPicker(store) { picker = false }
+    if (budgetOpen) BudgetSheet(store, activity) { budgetOpen = false }
 
     importing?.let { list ->
         ImportSheet(list, { importing = null }) { chosen ->
@@ -359,6 +381,20 @@ fun Empty(title: String, text: String, add: (() -> Unit)?) {
         Text(title, style = MaterialTheme.typography.headlineSmall)
         Text(text, Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (add != null) Cta("Add videos", add)
+    }
+}
+
+@Composable
+fun Action(glyph: Glyph, label: String, tint: Color = Color.White, backdrop: Backdrop? = null, onClick: () -> Unit) {
+    val ring = LocalDesign.current.dots
+    val plain = backdrop == null && !ring
+    val look = when {
+        backdrop != null -> Modifier.liquid(backdrop, CircleShape)
+        ring -> Modifier.border(1.dp, Color.White.copy(alpha = .6f), CircleShape)
+        else -> Modifier
+    }
+    Box(Modifier.size(if (plain) 56.dp else 52.dp).then(look).clip(CircleShape).clickable(onClick = onClick), Alignment.Center) {
+        GlyphIcon(glyph, label, Modifier.size(if (plain) 34.dp else 24.dp), tint)
     }
 }
 

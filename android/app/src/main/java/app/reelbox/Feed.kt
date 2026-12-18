@@ -7,6 +7,16 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.view.LayoutInflater
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import com.kashif_e.backdrop.backdrops.layerBackdrop
+import com.kashif_e.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -221,18 +231,39 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
     fun like(value: Boolean) { video.liked = value; store.save() }
     fun buzz() { if (store.get("haptics", "true") == "true") haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
     val smoothPos by animateFloatAsState(if (active) position else 0f, tween(if (still) 0 else 240, easing = LinearEasing), label = "wave")
+    val glass = LocalGlass.current
+    val vb = rememberLayerBackdrop()
+    val captured = glass.seek || glass.actions
+    val capture = if (captured) Modifier.layerBackdrop(vb) else Modifier
+    var held by remember { mutableStateOf(false) }
+    val g = design.glyphs()
+    val ctx = LocalContext.current
+    val retriever = remember(video.id) { lazy { MediaMetadataRetriever().apply { setDataSource(ctx, video.uri) } } }
+    DisposableEffect(video.id) { onDispose { if (retriever.isInitialized()) runCatching { retriever.value.release() } } }
+    val durMs = if (video.duration > 0) video.duration else player.duration.coerceAtLeast(0L)
+    val frameAt: suspend (Float) -> ImageBitmap? = { f ->
+        withContext(Dispatchers.IO) {
+            runCatching {
+                synchronized(retriever) {
+                    retriever.value.getFrameAtTime((f * durMs * 1000).toLong(), MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { b ->
+                        Bitmap.createScaledBitmap(b, 180, (180f * b.height / b.width).toInt().coerceAtLeast(1), true).asImageBitmap()
+                    }
+                }
+            }.getOrNull()
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         if (active) AndroidView(
-            factory = { PlayerView(it).apply { useController = false; keepScreenOn = store.get("awake", "true") == "true" } },
-            modifier = Modifier.fillMaxSize(),
+            factory = { c -> (if (captured) LayoutInflater.from(c).inflate(R.layout.player_texture, null) as PlayerView else PlayerView(c)).apply { useController = false; keepScreenOn = store.get("awake", "true") == "true" } },
+            modifier = Modifier.fillMaxSize().then(capture),
             update = {
                 it.player = player
                 it.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 it.subtitleView?.setFractionalTextSize(0.0533f * store.get("subSize", "1").toFloat())
             },
             onRelease = { it.player = null })
-        else Thumbnail(video, Modifier.fillMaxSize(), if (fill) ContentScale.Crop else ContentScale.Fit)
+        else Thumbnail(video, Modifier.fillMaxSize().then(capture), if (fill) ContentScale.Crop else ContentScale.Fit)
 
         Box(Modifier.fillMaxSize().pointerInput(video.id) {
             detectTapGestures(
@@ -250,18 +281,25 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
                     }
                 },
                 onLongPress = { o ->
-                    if (o.x < size.width * .25f || o.x > size.width * .75f) { buzz(); player.setPlaybackSpeed(store.get("holdSpeed", "2").toFloat()) }
+                    if (o.x < size.width * .25f || o.x > size.width * .75f) { buzz(); held = true; player.setPlaybackSpeed(store.get("holdSpeed", "2").toFloat()) }
                     else if (store.get("holdMiddle", "Options") == "Options") { buzz(); onMore() }
                 },
-                onPress = { tryAwaitRelease(); player.setPlaybackSpeed(store.get("speed", "1").toFloat()) })
+                onPress = { tryAwaitRelease(); held = false; player.setPlaybackSpeed(store.get("speed", "1").toFloat()) })
         })
-        if (heart.value > 0f) Icon(Icons.Filled.Favorite, null, Modifier.align(Alignment.Center).size(120.dp).scale(heart.value), tint = design.like)
+        if (heart.value > 0f) GlyphIcon(g.liked, null, Modifier.align(Alignment.Center).size(120.dp).scale(heart.value), design.like)
+        if (held) Surface(Modifier.align(Alignment.TopCenter).padding(top = 120.dp), shape = CircleShape, color = Color.Black.copy(alpha = .55f)) {
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(store.get("holdSpeed", "2") + "×", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Icon(Icons.Filled.FastForward, null, Modifier.padding(start = 6.dp).size(20.dp), tint = Color.White)
+            }
+        }
 
         Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 48.dp + bottom), Arrangement.spacedBy(8.dp)) {
-            Action(if (video.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (video.liked) "Unlike" else "Like", if (video.liked) design.like else Color.White) { like(!video.liked); buzz() }
-            Action(Icons.Filled.Tag, "Tags") { onTags() }
-            Action(if (design.feed == FeedStyle.Instagram) Icons.AutoMirrored.Filled.Send else Icons.Filled.Share, "Share") { send(activity, video.uri, "video/*") }
-            Action(Icons.Filled.MoreVert, "More") { onMore() }
+            val glassBack = if (glass.actions) vb else null
+            Action(if (video.liked) g.liked else g.like, if (video.liked) "Unlike" else "Like", if (video.liked) design.like else Color.White, glassBack) { like(!video.liked); buzz() }
+            Action(g.tag, "Tags", Color.White, glassBack) { onTags() }
+            Action(g.share, "Share", Color.White, glassBack) { send(activity, video.uri, "video/*") }
+            Action(g.more, "More", Color.White, glassBack) { onMore() }
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = bottom)) {
             val shownTags = (video.tags + video.aiTags).take(4)
@@ -275,7 +313,8 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).align(Alignment.Center), color = Color.White, trackColor = Color.White.copy(alpha = .3f))
                 Slider(if (active) position else 0f, seekTo, Modifier.padding(horizontal = 8.dp).height(32.dp).semantics { contentDescription = "Seek" },
                     colors = SliderDefaults.colors(thumbColor = Color.Transparent, activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent))
-            } else SeekBar(if (active) position else 0f, seekTo, design.seek, Modifier.padding(horizontal = 8.dp).semantics { contentDescription = "Seek" }, glide = !still)
+            } else SeekBar(if (active) position else 0f, seekTo, design.seek, Modifier.padding(horizontal = 8.dp).semantics { contentDescription = "Seek" }, glide = !still,
+                dots = design.dots, accent = design.like, glass = if (glass.seek) vb else null, durationMs = durMs, preview = if (glass.preview && active) frameAt else null)
         }
     }
 }
@@ -319,7 +358,7 @@ fun BoxScope.FeedTop(design: Design, feed: String, setFeed: (String) -> Unit, st
                 DropdownMenu(menu, { menu = false }) { options.forEach { (k, name) -> DropdownMenuItem({ Text(name) }, { setFeed(k); menu = false }) } }
             }
             Spacer(Modifier.weight(1f))
-            IconButton(onSearch) { Icon(Icons.Filled.Search, "Search", tint = Color.White) }
+            IconButton(onSearch) { GlyphIcon(design.glyphs().search, "Search", tint = Color.White) }
             IconButton(add) { Icon(Icons.Filled.Add, "Add videos", tint = Color.White) }
         }
         FeedStyle.TikTok -> Row(Modifier.align(Alignment.TopCenter).padding(top = top), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
@@ -342,5 +381,5 @@ fun BoxScope.FeedTop(design: Design, feed: String, setFeed: (String) -> Unit, st
             }
         }
     }
-    if (design.feed != FeedStyle.Instagram) IconButton(onSearch, Modifier.align(Alignment.TopEnd).padding(top = top, end = 4.dp)) { Icon(Icons.Filled.Search, "Search", tint = Color.White) }
+    if (design.feed != FeedStyle.Instagram) IconButton(onSearch, Modifier.align(Alignment.TopEnd).padding(top = top, end = 4.dp)) { GlyphIcon(design.glyphs().search, "Search", tint = Color.White) }
 }

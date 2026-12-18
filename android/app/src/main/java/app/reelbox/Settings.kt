@@ -58,23 +58,6 @@ fun Section(d: Design, title: String, content: @Composable ColumnScope.() -> Uni
             Text(title.uppercase(), Modifier.padding(start = 16.dp, bottom = 6.dp), color = dim, style = MaterialTheme.typography.labelSmall)
             Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) { Column(content = content) }
         }
-        "fluent" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(title, Modifier.padding(start = 4.dp, bottom = 8.dp), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
-            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) { Column(content = content) }
-        }
-        "carbon" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-            HorizontalDivider(thickness = 1.dp, color = ink)
-            Text(title, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleSmall)
-            Column(content = content)
-        }
-        "geist" -> Column(Modifier.padding(16.dp).border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.medium)) {
-            Text(title, Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp), style = MaterialTheme.typography.titleSmall)
-            Column(content = content)
-        }
-        "noir" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(title.lowercase(), Modifier.padding(vertical = 8.dp), color = dim, style = MaterialTheme.typography.labelMedium)
-            Column(content = content)
-        }
         "tiktok" -> Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(title, Modifier.padding(bottom = 4.dp), color = dim, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
             Column(content = content)
@@ -103,7 +86,6 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
     var showFolders by remember { mutableStateOf(false) }
     var manageTags by remember { mutableStateOf(false) }
     var confirmModel by remember { mutableStateOf(false) }
-    var budgetSheet by remember { mutableStateOf(false) }
     val photoFile = File(activity.filesDir, "photo")
     val photo = remember(photoVersion) {
         runCatching { BitmapFactory.decodeFile(photoFile.path, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap() }.getOrNull()
@@ -198,8 +180,18 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                 }
                 row("Clear watch history", "Keeps likes and collections", Icons.Filled.Delete) { confirmClear = true }
             }
-            Section(design, "Data budget") {
-                row("Download on a data budget", "Instagram videos inside a limit you set", Icons.Filled.CloudDownload) { budgetSheet = true }
+            Section(design, "Liquid glass") {
+                if (android.os.Build.VERSION.SDK_INT < 31) row("Needs Android 12 or newer", "Glass blur is not available on this phone") {}
+                else {
+                    toggle("Liquid glass", "glass")
+                    if (store.get("glass", "false") == "true") {
+                        toggle("Navigation bar", "glassNav", true)
+                        toggle("Seek bar", "glassSeek", true)
+                        toggle("Feed buttons", "glassActions", true)
+                        toggle("Volume panel", "glassVol", true)
+                    }
+                }
+                toggle("Seek preview", "seekPreview", true)
             }
             Section(design, "Smart features") {
                 val smart = activity.smart
@@ -228,7 +220,6 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
     if (confirmModel) AlertDialog({ confirmModel = false }, title = { Text("Delete the AI model?") }, text = { Text("Your tags stay. AI tags and smart search stop until you download it again.") },
         confirmButton = { TextButton({ activity.smart.delete(); confirmModel = false }) { Text("Delete") } },
         dismissButton = { TextButton({ confirmModel = false }) { Text("Cancel") } })
-    if (budgetSheet) BudgetSheet(store, activity) { budgetSheet = false }
     if (manageTags) ManageTagsDialog(store) { manageTags = false }
     if (showFolders) AlertDialog({ showFolders = false }, title = { Text("Linked folders") },
         text = {

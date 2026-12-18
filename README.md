@@ -16,6 +16,8 @@
 - Backup and restore as a zip, saved or shared
 - Data-budget downloads: set a limit like 100 MB and the app picks how many videos, quality and length fit, and never goes over
 - A tag button on every design's feed for adding tags, and a separate search for tags or AI descriptions
+- Liquid glass (blur and refraction over the playing video) for the nav bar, seek bar, feed buttons and volume panel, plus a frame preview while you drag the seek bar
+- Six designs, each with its own icon set
 - Your tags teach the on-device AI, and backups can carry tags, AI feedback and the AI analysis
 - In-app updates from GitHub Releases
 

@@ -26,7 +26,7 @@ fun MethodRow(title: String, note: String, icon: ImageVector, onClick: () -> Uni
 
 /* Every method here keeps the files where they are */
 @Composable
-fun AddMethods(close: () -> Unit, phone: () -> Unit, link: () -> Unit, files: () -> Unit) {
+fun AddMethods(close: () -> Unit, phone: () -> Unit, link: () -> Unit, files: () -> Unit, budget: () -> Unit) {
     ModalBottomSheet(close) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Text("Add videos", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
@@ -34,6 +34,7 @@ fun AddMethods(close: () -> Unit, phone: () -> Unit, link: () -> Unit, files: ()
             MethodRow("Videos on this phone", "Pick from Camera, Movies and other folders", Icons.Filled.VideoLibrary, phone)
             MethodRow("Link a folder", "New videos in it are added automatically", Icons.Filled.Folder, link)
             MethodRow("Choose files", "Pick videos one by one from any app", Icons.Filled.Add, files)
+            MethodRow("Download on a data budget", "Instagram reels, saved posts or a hashtag, inside a limit you set", Icons.Filled.CloudDownload, budget)
         }
     }
 }

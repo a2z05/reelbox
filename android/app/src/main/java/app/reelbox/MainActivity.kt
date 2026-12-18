@@ -69,6 +69,7 @@ class MainActivity : ComponentActivity() {
 
     lateinit var store: Store
     lateinit var smart: Smart
+    val budget by lazy { BudgetRunner(this, store) }
     var locked by mutableStateOf(false)
     private var asking = false
 
@@ -78,6 +79,11 @@ class MainActivity : ComponentActivity() {
             "Landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
+    }
+
+    fun keepDownloadAlive(on: Boolean) {
+        val intent = Intent(this, DownloadAlive::class.java)
+        if (on) startForegroundService(intent) else stopService(intent)
     }
 
     fun keepAlive(on: Boolean) {
@@ -177,6 +183,8 @@ fun m3Scheme(store: Store, dark: Boolean, context: android.content.Context): Col
     }
 }
 
+class BackupOpts(val marks: Boolean, val prefs: Boolean, val tags: Boolean, val ai: Boolean)
+
 data class Ctx(val tab: Int, val top: Dp, val bottom: Dp, val busy: Boolean, val design: Design)
 
 @Composable
@@ -206,7 +214,8 @@ fun App(store: Store, activity: MainActivity) {
     }
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) work("Restore") {
-            val n = withContext(Dispatchers.IO) { store.restore(uri) }
+            val n = withContext(Dispatchers.IO) { store.restore(uri, activity.smart) }
+            if (activity.smart.ready) activity.smart.resuggest(store)
             activity.say("$n videos restored")
         }
     }
@@ -258,9 +267,9 @@ fun App(store: Store, activity: MainActivity) {
             Box(Modifier.fillMaxSize().then(if (c.design.dots && c.tab != 0) Modifier.dotGrid(MaterialTheme.colorScheme.onSurface.copy(alpha = .18f)) else Modifier)) {
                 when (c.tab) {
                     0 -> Feed(store, activity, add, c.top, c.bottom, c.design)
-                    1 -> Box(Modifier.padding(top = c.top, bottom = c.bottom)) { Library(store, add, c.design) }
-                    else -> Box(Modifier.padding(top = c.top, bottom = c.bottom)) {
-                        SettingsScreen(store, activity, add, { backup = true }, { restore.launch(arrayOf("application/zip")) }, { picker = true })
+                    1 -> Box(Modifier.padding(top = c.top)) { Library(store, add, c.design, c.bottom) }
+                    else -> Box(Modifier.padding(top = c.top)) {
+                        SettingsScreen(store, activity, add, { backup = true }, { restore.launch(arrayOf("application/zip")) }, { picker = true }, c.bottom)
                     }
                 }
                 if (c.busy) {
@@ -289,10 +298,10 @@ fun App(store: Store, activity: MainActivity) {
             }
         }
     }
-    if (backup) BackupSheet(store, { backup = false }) { videos, marks, prefs, share ->
+    if (backup) BackupSheet(store, { backup = false }) { videos, o, share ->
         backup = false
         work("Backup") {
-            val uri = withContext(Dispatchers.IO) { store.backup(videos, marks, prefs) }
+            val uri = withContext(Dispatchers.IO) { store.backup(videos, o.marks, o.prefs, o.tags, if (o.ai) activity.smart else null) }
             if (share) send(activity, uri, "application/zip") else activity.say("Saved in Download/Reelsbox")
         }
     }
@@ -397,7 +406,10 @@ fun ImportSheet(list: List<Pair<Video, String>>, close: () -> Unit, add: (List<V
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BackupSheet(store: Store, close: () -> Unit, start: (List<Video>, Boolean, Boolean, Boolean) -> Unit) {
+fun BackupSheet(store: Store, close: () -> Unit, start: (List<Video>, BackupOpts, Boolean) -> Unit) {
+    val hasAi = (LocalContext.current as MainActivity).smart.analyzed > 0
+    var tagsOn by remember { mutableStateOf(true) }
+    var aiOn by remember { mutableStateOf(true) }
     var which by remember { mutableStateOf("All") }
     var marks by remember { mutableStateOf(true) }
     var prefs by remember { mutableStateOf(true) }
@@ -406,13 +418,15 @@ fun BackupSheet(store: Store, close: () -> Unit, start: (List<Video>, Boolean, B
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), Arrangement.spacedBy(8.dp)) {
             Text("Back up", style = MaterialTheme.typography.titleLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("All", "Liked", "No videos").forEach { FilterChip(which == it, { which = it }, { Text(it) }) } }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(marks, { marks = !marks }, { Text("Likes and history") })
-                FilterChip(prefs, { prefs = !prefs }, { Text("Settings") })
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item { FilterChip(marks, { marks = !marks }, { Text("Likes and history") }) }
+                item { FilterChip(tagsOn, { tagsOn = !tagsOn }, { Text("Tags and AI feedback") }) }
+                if (hasAi) item { FilterChip(aiOn, { aiOn = !aiOn }, { Text("AI analysis") }) }
+                item { FilterChip(prefs, { prefs = !prefs }, { Text("Settings") }) }
             }
             Text("${videos.size} videos, ${videos.sumOf { it.size } / 1_000_000} MB")
-            Button({ start(videos, marks, prefs, false) }, Modifier.fillMaxWidth()) { Text("Save to phone") }
-            FilledTonalButton({ start(videos, marks, prefs, true) }, Modifier.fillMaxWidth()) { Text("Share with a friend") }
+            Button({ start(videos, BackupOpts(marks, prefs, tagsOn, aiOn && hasAi), false) }, Modifier.fillMaxWidth()) { Text("Save to phone") }
+            FilledTonalButton({ start(videos, BackupOpts(marks, prefs, tagsOn, aiOn && hasAi), true) }, Modifier.fillMaxWidth()) { Text("Share with a friend") }
         }
     }
 }

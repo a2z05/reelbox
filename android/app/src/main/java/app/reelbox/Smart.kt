@@ -12,6 +12,8 @@ import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.FloatBuffer
@@ -83,7 +85,8 @@ class Smart(private val context: Context) {
     private var text: OrtSession? = null
     private var tokenizer: ClipTokenizer? = null
     private var labelEmb: List<FloatArray> = emptyList()
-    private val emb = HashMap<Long, FloatArray>()
+    private val emb = java.util.concurrent.ConcurrentHashMap<Long, FloatArray>()
+    @Volatile private var proto: Map<String, FloatArray> = emptyMap()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
 
@@ -162,7 +165,7 @@ class Smart(private val context: Context) {
     fun delete() {
         job?.cancel()
         runCatching { vision?.close(); text?.close() }
-        vision = null; text = null; ready = false; installed = false; emb.clear(); analyzed = 0
+        vision = null; text = null; ready = false; installed = false; emb.clear(); proto = emptyMap(); analyzed = 0
         dir.listFiles()?.forEach { it.delete() }
     }
 
@@ -246,12 +249,14 @@ class Smart(private val context: Context) {
         val byId = store.videos.associateBy { it.id }
         val inherited = near.flatMap { byId[it.first]?.tags ?: emptyList() }.groupingBy { it }.eachCount().filter { it.value >= 2 }.keys
         val denied = near.flatMap { byId[it.first]?.aiDeny ?: emptyList() }.toSet() + v.aiDeny
-        return (inherited + zero).filter { it !in never && it !in denied && it !in v.tags }.distinct().take(3)
+        val learnt = proto.filter { it.key !in v.tags }.map { it.key to dot(it.value, e) }.filter { it.second > .86f }.sortedByDescending { it.second }.take(2).map { it.first }
+        return (inherited + learnt + zero).filter { it !in never && it !in denied && it !in v.tags }.distinct().take(3)
     }
 
     fun indexAll(store: Store) {
         if (!ready || job?.isActive == true) return
         job = scope.launch {
+            learn(store)
             val todo = store.videos.filter { it.id !in emb }
             for ((i, v) in todo.withIndex()) {
                 ensureActive()
@@ -266,6 +271,55 @@ class Smart(private val context: Context) {
             saveEmb()
             withContext(Dispatchers.Main) { store.save() }
         }
+    }
+
+    /* Your own tags teach the AI: every tag you used on 2+ analyzed videos becomes an average look to match against */
+    fun learn(store: Store) {
+        val groups = HashMap<String, MutableList<FloatArray>>()
+        store.videos.toList().forEach { v ->
+            val e = emb[v.id] ?: return@forEach
+            v.tags.forEach { groups.getOrPut(it) { mutableListOf() }.add(e) }
+        }
+        proto = groups.filter { it.value.size >= 2 }.mapValues { (_, l) -> norm(FloatArray(l[0].size) { i -> l.sumOf { it[i].toDouble() }.toFloat() }) }
+    }
+
+    /* Run again after you add tags or answer the AI, so suggestions follow what it just learned */
+    fun resuggest(store: Store) {
+        if (!ready) return
+        scope.launch {
+            learn(store)
+            for (v in store.videos.toList()) {
+                val e = emb[v.id] ?: continue
+                val tags = suggest(v, e, store)
+                withContext(Dispatchers.Main) { v.aiTags = tags }
+            }
+            withContext(Dispatchers.Main) { store.save() }
+        }
+    }
+
+    /* Backups carry the analysis by name and size, so it still matches after a restore on another phone */
+    fun exportEmb(store: Store, out: OutputStream) {
+        val s = DataOutputStream(out)
+        val byId = store.videos.toList().associateBy { it.id }
+        val rows = emb.entries.toList().mapNotNull { (id, v) -> byId[id]?.let { Triple(it.name, it.size, v) } }
+        s.writeInt(rows.size)
+        rows.forEach { (name, size, v) -> s.writeUTF(name); s.writeLong(size); s.writeInt(v.size); v.forEach(s::writeFloat) }
+        s.flush()
+    }
+
+    fun importEmb(store: Store, input: InputStream): Int {
+        if (emb.isEmpty()) readEmb()
+        val s = DataInputStream(input)
+        var added = 0
+        repeat(s.readInt()) {
+            val name = s.readUTF()
+            val size = s.readLong()
+            val v = FloatArray(s.readInt()) { s.readFloat() }
+            store.videos.toList().find { it.name == name && it.size == size }?.let { if (it.id !in emb) { emb[it.id] = v; added++ } }
+        }
+        analyzed = emb.size
+        saveEmb()
+        return added
     }
 
     fun search(query: String, ids: Collection<Long>): Map<Long, Float> {

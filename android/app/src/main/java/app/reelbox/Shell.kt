@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 val TABS: List<Pair<String, ImageVector>> = listOf("Home" to Icons.Filled.Home, "Library" to Icons.Filled.VideoLibrary, "Settings" to Icons.Filled.Settings)
@@ -50,9 +51,9 @@ fun FilterTag(selected: Boolean, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun Cta(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    if (LocalDesign.current.expressive) Button(onClick, shapes = ButtonDefaults.shapes(), modifier = modifier) { Text(text) }
-    else Button(onClick, modifier) { Text(text) }
+fun Cta(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    if (LocalDesign.current.expressive) Button(onClick, shapes = ButtonDefaults.shapes(), modifier = modifier, enabled = enabled) { Text(text) }
+    else Button(onClick, modifier, enabled = enabled) { Text(text) }
 }
 
 @Composable
@@ -65,7 +66,7 @@ fun TikTokTab(label: String, on: Boolean, modifier: Modifier, click: () -> Unit)
 fun PlusButton(onClick: () -> Unit) = Box(Modifier.size(46.dp, 30.dp).clickable(onClick = onClick)) {
     Box(Modifier.fillMaxSize().offset(x = (-3).dp).background(Color(0xFF25F4EE), RoundedCornerShape(8.dp)))
     Box(Modifier.fillMaxSize().offset(x = 3.dp).background(Color(0xFFFE2C55), RoundedCornerShape(8.dp)))
-    Box(Modifier.fillMaxSize().background(Color.White, RoundedCornerShape(8.dp)), Alignment.Center) { Icon(Icons.Filled.Add, "Add videos", Modifier.size(20.dp), tint = Color.Black) }
+    Box(Modifier.fillMaxSize().background(Color.White, RoundedCornerShape(8.dp)), Alignment.Center) { Icon(Icons.Filled.Add, "Open library", Modifier.size(20.dp), tint = Color.Black) }
 }
 
 /* Each design composes its own app shell around the same content */
@@ -151,8 +152,7 @@ fun Shell(d: Design, tab: Int, onTab: (Int) -> Unit, onAdd: () -> Unit, content:
             Box(Modifier.weight(1f)) { content() }
             Row(Modifier.fillMaxWidth().background(scheme.background).navigationBarsPadding().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                 TikTokTab(TABS[0].first, tab == 0, Modifier.weight(1f)) { onTab(0) }
-                TikTokTab(TABS[1].first, tab == 1, Modifier.weight(1f)) { onTab(1) }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { PlusButton(onAdd) }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { PlusButton { onTab(1) } }
                 TikTokTab(TABS[2].first, tab == 2, Modifier.weight(1f)) { onTab(2) }
             }
         }
@@ -197,12 +197,12 @@ fun TopTabs(d: Design, tab: Int, onTab: (Int) -> Unit) {
 }
 
 @Composable
-fun LibraryList(shown: List<Video>, d: Design, picked: Set<Long>, hold: (Video) -> Unit, open: (Video) -> Unit) {
+fun LibraryList(shown: List<Video>, d: Design, picked: Set<Long>, bottom: Dp, hold: (Video) -> Unit, open: (Video) -> Unit) {
     when (d.browse) {
-        Browse.Grid -> LazyVerticalGrid(GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(d.gap), verticalArrangement = Arrangement.spacedBy(d.gap)) {
+        Browse.Grid -> LazyVerticalGrid(GridCells.Fixed(3), contentPadding = PaddingValues(bottom = bottom), horizontalArrangement = Arrangement.spacedBy(d.gap), verticalArrangement = Arrangement.spacedBy(d.gap)) {
             items(shown, key = { it.id }) { v -> VideoCell(v, v.id in picked, { hold(v) }) { open(v) } }
         }
-        Browse.Table -> LazyColumn {
+        Browse.Table -> LazyColumn(contentPadding = PaddingValues(bottom = bottom)) {
             items(shown, key = { it.id }) { v ->
                 Row(Modifier.fillMaxWidth().background(if (v.id in picked) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                     .combinedClickable(onLongClick = { hold(v) }, onClick = { open(v) }).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -44,8 +44,8 @@ class Video(val id: Long, val name: String, val size: Long, val date: Long, sour
     var aiTags by mutableStateOf(listOf<String>())
     var aiDeny = listOf<String>()
     val uri: Uri get() = if (link.isNotEmpty()) Uri.parse(link) else ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
-    fun json(marks: Boolean = true) = JSONObject().put("id", id).put("name", name).put("size", size).put("date", date).put("source", source).put("duration", duration).put("width", width).put("height", height).put("link", link)
-        .also { if (marks) it.put("liked", liked).put("views", views).put("score", score).put("seen", seen).put("hidden", hidden).put("lastPos", lastPos.toDouble()).put("subtitle", subtitle).put("tags", JSONArray(tags)).put("aiTags", JSONArray(aiTags)).put("aiDeny", JSONArray(aiDeny)) }
+    fun json(marks: Boolean = true, withTags: Boolean = true) = JSONObject().put("id", id).put("name", name).put("size", size).put("date", date).put("source", source).put("duration", duration).put("width", width).put("height", height).put("link", link)
+        .also { if (marks) it.put("liked", liked).put("views", views).put("score", score).put("seen", seen).put("hidden", hidden).put("lastPos", lastPos.toDouble()).put("subtitle", subtitle); if (withTags) it.put("tags", JSONArray(tags)).put("aiTags", JSONArray(aiTags)).put("aiDeny", JSONArray(aiDeny)) }
     fun marks(o: JSONObject) {
         liked = o.optBoolean("liked", liked); views = o.optInt("views", views)
         score = o.optDouble("score", score); seen = o.optLong("seen", seen)
@@ -197,7 +197,7 @@ class Store(private val context: Context) {
     }
 
     /* A backup is a zip: data.json plus the chosen videos */
-    fun backup(chosen: List<Video>, marks: Boolean, prefs: Boolean): Uri {
+    fun backup(chosen: List<Video>, marks: Boolean, prefs: Boolean, withTags: Boolean = true, smart: Smart? = null): Uri {
         val values = ContentValues().apply {
             put("_display_name", "reelsbox-${System.currentTimeMillis()}.zip")
             put("mime_type", "application/zip")
@@ -209,16 +209,18 @@ class Store(private val context: Context) {
             ZipOutputStream(resolver.openOutputStream(uri)!!.buffered()).use { zip ->
                 zip.setLevel(0)
                 val list = JSONArray()
-                chosen.forEach { list.put(it.json(marks).put("file", true)) }
-                if (marks) videos.filter { it !in chosen && (it.liked || it.views > 0) }.forEach { list.put(it.json()) }
+                chosen.forEach { list.put(it.json(marks, withTags).put("file", true)) }
+                videos.filter { it !in chosen && ((marks && (it.liked || it.views > 0)) || (withTags && (it.tags.isNotEmpty() || it.aiDeny.isNotEmpty()))) }.forEach { list.put(it.json(marks, withTags)) }
                 val data = JSONObject().put("videos", list)
                 if (prefs) data.put("settings", JSONObject(settings.toMap()))
+                if (withTags) data.put("aiNever", get("aiNever", ""))
                 zip.putNextEntry(ZipEntry("data.json")); zip.write(data.toString().toByteArray()); zip.closeEntry()
                 chosen.forEachIndexed { i, v ->
                     zip.putNextEntry(ZipEntry("v/$i"))
                     resolver.openInputStream(v.uri)!!.use { it.copyTo(zip) }
                     zip.closeEntry()
                 }
+                if (smart != null) { zip.putNextEntry(ZipEntry("ai.bin")); smart.exportEmb(this, zip); zip.closeEntry() }
             }
         } catch (e: Exception) {
             resolver.delete(uri, null, null); throw e
@@ -226,7 +228,7 @@ class Store(private val context: Context) {
         return uri
     }
 
-    fun restore(source: Uri): Int {
+    fun restore(source: Uri, smart: Smart? = null): Int {
         val resolver = context.contentResolver
         var added = 0
         ZipInputStream(resolver.openInputStream(source)!!.buffered()).use { zip ->
@@ -239,6 +241,7 @@ class Store(private val context: Context) {
             }
             while (true) {
                 val entry = zip.nextEntry ?: break
+                if (entry.name == "ai.bin") { runCatching { smart?.importEmb(this, zip) }; continue }
                 val j = list.getJSONObject(entry.name.removePrefix("v/").toInt())
                 val name = File(j.getString("name")).name
                 val size = j.getLong("size")
@@ -255,6 +258,8 @@ class Store(private val context: Context) {
                 added++
             }
             data.optJSONObject("settings")?.let { s -> s.keys().forEach { settings[it] = s.getString(it) } }
+            val never = (get("aiNever", "").split(',') + data.optString("aiNever").split(',')).filter { it.isNotBlank() }.distinct()
+            if (never.isNotEmpty()) settings["aiNever"] = never.joinToString(",")
         }
         revision++; save()
         return added

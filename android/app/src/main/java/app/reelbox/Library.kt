@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -34,7 +35,7 @@ fun CollectionDialog(store: Store, ids: List<Long>, close: () -> Unit) {
 private val SORTS = listOf("Newest", "Oldest", "Name", "Longest", "Largest", "Last played", "Most played")
 
 @Composable
-fun Library(store: Store, add: () -> Unit, design: Design) {
+fun Library(store: Store, add: () -> Unit, design: Design, bottom: Dp = 0.dp) {
     var filter by remember { mutableStateOf("All") }
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf("Newest") }
@@ -120,7 +121,7 @@ fun Library(store: Store, add: () -> Unit, design: Design) {
             TextButton({ picked = emptySet() }) { Text("Clear") }
         }
         if (shown.isEmpty()) Text("No videos match.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else LibraryList(shown, design, picked, { picked = if (it.id in picked) picked - it.id else picked + it.id }) {
+        else LibraryList(shown, design, picked, bottom, { picked = if (it.id in picked) picked - it.id else picked + it.id }) {
             if (picked.isNotEmpty()) picked = if (it.id in picked) picked - it.id else picked + it.id else open = it
         }
     }

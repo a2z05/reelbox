@@ -5,6 +5,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -93,5 +99,91 @@ fun ManageTagsDialog(store: Store, close: () -> Unit) {
             text = { OutlinedTextField(value, { value = it }, singleLine = true, supportingText = { Text("Using an existing name merges the tags") }) },
             confirmButton = { TextButton({ store.renameTag(old, value); rename = null }) { Text("Save") } },
             dismissButton = { TextButton({ rename = null }) { Text("Cancel") } })
+    }
+}
+
+/* The tag button on the feed only adds tags. The AI's suggestions and your answers teach it. */
+@Composable
+fun TagSheet(store: Store, video: Video, learn: () -> Unit, close: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val known = store.allTags().map { it.first }.filter { it !in video.tags }.take(24)
+    fun add(raw: String) {
+        val fresh = parseTags(raw)
+        if (fresh.isEmpty()) return
+        video.tags = (video.tags + fresh).distinct()
+        video.aiTags = video.aiTags - fresh.toSet()
+        store.save(); text = ""
+    }
+    fun finish() { learn(); close() }
+    ModalBottomSheet({ finish() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Text("Add tags", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(text, { text = it.take(60) }, Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true,
+                label = { Text("New tag, separate with commas") },
+                trailingIcon = { IconButton({ add(text) }, enabled = text.isNotBlank()) { Icon(Icons.Filled.Add, "Add") } },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add(text) }))
+            if (video.tags.isNotEmpty()) {
+                Text("On this video", style = MaterialTheme.typography.labelLarge)
+                LazyRow(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(video.tags.size) { i ->
+                        val t = video.tags[i]
+                        FilterChip(true, { video.tags = video.tags - t; store.save() }, { Text("#$t") }, trailingIcon = { Icon(Icons.Filled.Close, "Remove", Modifier.size(16.dp)) })
+                    }
+                }
+            }
+            if (video.aiTags.isNotEmpty()) {
+                Text("Suggested by the AI", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge)
+                Text("Right teaches it to suggest this tag for similar videos.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                video.aiTags.forEach { tag ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("#$tag", Modifier.weight(1f))
+                        TextButton({ add(tag) }) { Text("Right") }
+                        TextButton({ video.aiDeny = video.aiDeny + tag; video.aiTags = video.aiTags - tag; store.save() }) { Text("Wrong") }
+                        TextButton({
+                            store.set("aiNever", (store.get("aiNever", "").split(',').filter { it.isNotBlank() } + tag).distinct().joinToString(","))
+                            video.aiTags = video.aiTags - tag; store.save()
+                        }) { Text("Never") }
+                    }
+                }
+            }
+            if (known.isNotEmpty()) {
+                Text("Your tags", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge)
+                LazyRow(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(known.size) { i -> AssistChip({ add(known[i]) }, { Text("#${known[i]}") }) }
+                }
+            }
+        }
+    }
+}
+
+/* Search from the feed: pick a tag, or describe a video and let the AI find it */
+@Composable
+fun SearchSheet(store: Store, activity: MainActivity, pick: (String) -> Unit, close: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val q = cleanTag(query)
+    val tags = store.allTags().filter { q.isEmpty() || q in it.first }.take(60)
+    val ai = activity.smart.ready && query.isNotBlank()
+    val clear = ListItemDefaults.colors(containerColor = Color.Transparent)
+    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxHeight(.8f).padding(horizontal = 16.dp)) {
+            Text("Search", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(query, { query = it.take(60) }, Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true,
+                placeholder = { Text(if (activity.smart.ready) "Search tags or describe a video" else "Search tags") },
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { if (ai) pick("q:" + query.trim()) else tags.firstOrNull()?.let { pick("t:" + it.first) } }))
+            LazyColumn(Modifier.weight(1f)) {
+                if (ai) item {
+                    ListItem({ Text("Find videos like “${query.trim()}”") }, Modifier.clickable { pick("q:" + query.trim()) }, colors = clear,
+                        supportingContent = { Text("Smart search with the AI") }, leadingContent = { Icon(Icons.Filled.AutoAwesome, null) })
+                }
+                if (tags.isEmpty()) item { Text("No tags match.", Modifier.padding(vertical = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                items(tags.size, key = { tags[it].first }) { i ->
+                    val (tag, n) = tags[i]
+                    ListItem({ Text("#$tag") }, Modifier.clickable { pick("t:$tag") }, colors = clear,
+                        supportingContent = { Text("$n videos") }, leadingContent = { Icon(Icons.Filled.Tag, null) })
+                }
+            }
+        }
     }
 }

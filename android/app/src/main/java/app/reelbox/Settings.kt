@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
@@ -95,13 +96,14 @@ fun Section(d: Design, title: String, content: @Composable ColumnScope.() -> Uni
 }
 
 @Composable
-fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup: () -> Unit, restore: () -> Unit, openDesign: () -> Unit) {
+fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup: () -> Unit, restore: () -> Unit, openDesign: () -> Unit, bottom: Dp = 0.dp) {
     val design = designOf(store.get("design", "m3"))
     var photoVersion by remember { mutableIntStateOf(0) }
     var confirmClear by remember { mutableStateOf(false) }
     var showFolders by remember { mutableStateOf(false) }
     var manageTags by remember { mutableStateOf(false) }
     var confirmModel by remember { mutableStateOf(false) }
+    var budgetSheet by remember { mutableStateOf(false) }
     val photoFile = File(activity.filesDir, "photo")
     val photo = remember(photoVersion) {
         runCatching { BitmapFactory.decodeFile(photoFile.path, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap() }.getOrNull()
@@ -136,7 +138,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
         item {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)
@@ -196,6 +198,9 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                 }
                 row("Clear watch history", "Keeps likes and collections", Icons.Filled.Delete) { confirmClear = true }
             }
+            Section(design, "Data budget") {
+                row("Download on a data budget", "Instagram videos inside a limit you set", Icons.Filled.CloudDownload) { budgetSheet = true }
+            }
             Section(design, "Smart features") {
                 val smart = activity.smart
                 if (!smart.installed) {
@@ -223,6 +228,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
     if (confirmModel) AlertDialog({ confirmModel = false }, title = { Text("Delete the AI model?") }, text = { Text("Your tags stay. AI tags and smart search stop until you download it again.") },
         confirmButton = { TextButton({ activity.smart.delete(); confirmModel = false }) { Text("Delete") } },
         dismissButton = { TextButton({ confirmModel = false }) { Text("Cancel") } })
+    if (budgetSheet) BudgetSheet(store, activity) { budgetSheet = false }
     if (manageTags) ManageTagsDialog(store) { manageTags = false }
     if (showFolders) AlertDialog({ showFolders = false }, title = { Text("Linked folders") },
         text = {

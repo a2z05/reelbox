@@ -14,6 +14,9 @@
 - Vertical feed ranked on the device, with For you and Liked tabs
 - Choose exactly which videos to add; files are played in place
 - Backup and restore as a zip, saved or shared
+- Data-budget downloads: set a limit like 100 MB and the app picks how many videos, quality and length fit, and never goes over
+- A tag button on every design's feed for adding tags, and a separate search for tags or AI descriptions
+- Your tags teach the on-device AI, and backups can carry tags, AI feedback and the AI analysis
 - In-app updates from GitHub Releases
 
 ## Install
@@ -23,7 +26,7 @@ Download `reelbox.apk` from [Releases](../../releases/latest). Android 10 or new
 GitHub Actions builds and releases on each push to `main`. Forks first run `sh setup-key.sh`.
 
 ## Privacy
-No accounts or tracking. Videos leave the phone only when you share them. The app contacts GitHub to check for updates.
+No tracking. Videos leave the phone only when you share them. The app contacts GitHub to check for updates. If you use the optional data-budget download, you log in to Instagram inside the app; the session stays in the app's own WebView storage and is never backed up or sent anywhere else.
 
 ## Credits
 **a2z (Vnerxy)** · [github.com/a2z05](https://github.com/a2z05)

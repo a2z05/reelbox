@@ -139,6 +139,7 @@ class BudgetMeter(val limit: Long) {
 
 private const val UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 private const val IG = "https://www.instagram.com"
+private const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
 fun igCookie(): String = CookieManager.getInstance().getCookie(IG).orEmpty()
 fun igLoggedIn(): Boolean = "sessionid=" in igCookie()
@@ -313,7 +314,7 @@ class TikTokSource(private val activity: MainActivity, private val meter: Budget
             web = WebView(activity).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                settings.userAgentString = UA
+                settings.userAgentString = DESKTOP_UA
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 addJavascriptInterface(bridge, "RB")
                 webViewClient = object : WebViewClient() {
@@ -324,7 +325,7 @@ class TikTokSource(private val activity: MainActivity, private val meter: Budget
                         return if (heavy.any { u.endsWith(it) }) WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0))) else null
                     }
                 }
-                loadUrl("https://www.tiktok.com/")
+                loadUrl("https://www.tiktok.com/", mapOf("X-Requested-With" to ""))
             }
         }
         withTimeout(30_000) { loaded.await() }
@@ -567,7 +568,9 @@ fun LoginDialog(title: String, url: String, done: () -> Unit) {
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                        settings.userAgentString = UA
+                        settings.userAgentString = if (url.contains("tiktok")) DESKTOP_UA else UA
+                        settings.builtInZoomControls = true
+                        settings.displayZoomControls = false
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         webChromeClient = WebChromeClient()
@@ -580,7 +583,7 @@ fun LoginDialog(title: String, url: String, done: () -> Unit) {
                                 if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) note = "The site answered with error " + errorResponse?.statusCode + ". Try again in a minute."
                             }
                         }
-                        loadUrl(url)
+                        loadUrl(url, mapOf("X-Requested-With" to ""))
                     }
                 }, Modifier.fillMaxSize())
             }
@@ -596,6 +599,7 @@ fun BudgetSheet(store: Store, activity: MainActivity, close: () -> Unit) {
     var ask by remember { mutableStateOf(false) }
     var keepAsk by remember { mutableStateOf(false) }
     var musicAsk by remember { mutableStateOf(false) }
+    var confirmAsk by remember { mutableStateOf(false) }
     val photos = store.get("bgPhotos", "true") == "true"
     fun proceed() { if (photos && store.get("musicFolder", "").isEmpty()) musicAsk = true else keepAsk = true }
     val mb = store.get("bgMb", "100").toInt()
@@ -621,7 +625,7 @@ fun BudgetSheet(store: Store, activity: MainActivity, close: () -> Unit) {
             Text("Download Instagram or TikTok videos without going over your data limit.", color = dim, style = MaterialTheme.typography.bodyMedium)
             ListItem({ Text(if (loggedIn) "$site connected" else "$site not connected") },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                supportingContent = { Text(if (loggedIn) "Signed in inside this app" else "Log in to use your own feed") },
+                supportingContent = { Text(if (loggedIn) "Signed in inside this app" else if (tiktok) "Log in, or try without an account" else "Log in to use your own feed") },
                 trailingContent = {
                     TextButton({
                         if (loggedIn) { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush(); tick++ }
@@ -661,16 +665,20 @@ fun BudgetSheet(store: Store, activity: MainActivity, close: () -> Unit) {
                 else LinearProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth())
                 Text("${"%.1f".format(run.used / 1048576.0)} of ${run.limit / 1_048_576} MB, ${run.done} of ${run.total} videos", color = dim, style = MaterialTheme.typography.labelMedium)
             }
-            Cta(if (run.running) "Downloading" else "Download", { if (!auto && !plan.fitsAsRequested) ask = true else proceed() },
-                Modifier.fillMaxWidth().padding(top = 8.dp), enabled = loggedIn && ready && !run.running && plan.fitsBudget)
+            Cta(if (run.running) "Downloading" else "Download", { if (!auto && !plan.fitsAsRequested) ask = true else confirmAsk = true },
+                Modifier.fillMaxWidth().padding(top = 8.dp), enabled = (loggedIn || tiktok) && ready && !run.running && plan.fitsBudget)
             if (run.running) OutlinedButton({ run.cancel() }, Modifier.fillMaxWidth()) { Text("Stop") }
         }
     }
     if (login) LoginDialog("Log in to $site", if (tiktok) "https://www.tiktok.com/login/phone-or-email/email" else "$IG/accounts/login/") { login = false; CookieManager.getInstance().flush(); tick++ }
     if (ask) AlertDialog({ ask = false }, title = { Text("Over the limit as set") },
         text = { Text("$mb MB is not enough for $count videos at ${quality}p. Use ${plan.count} videos at ${plan.heightP}p, up to ${plan.maxSec} s?") },
-        confirmButton = { TextButton({ ask = false; proceed() }) { Text("Use this plan") } },
+        confirmButton = { TextButton({ ask = false; confirmAsk = true }) { Text("Use this plan") } },
         dismissButton = { TextButton({ ask = false }) { Text("Change settings") } })
+    if (confirmAsk) AlertDialog({ confirmAsk = false }, title = { Text("Start the download?") },
+        text = { Text("Up to ${plan.count} ${if (photos) "videos or photo posts" else "videos"} at ${plan.heightP}p, about ${plan.estBytes / 1_048_576} MB of your $mb MB limit, from $site. It stops by itself at the limit.") },
+        confirmButton = { TextButton({ confirmAsk = false; proceed() }) { Text("Download") } },
+        dismissButton = { TextButton({ confirmAsk = false }) { Text("Cancel") } })
     if (musicAsk) AlertDialog({ musicAsk = false }, title = { Text("Music for photo posts") },
         text = { Text("Photo posts play as slides with a song. Choose a folder with your music and posts without music get a random song, matched to the photos by the AI.") },
         confirmButton = { TextButton({ musicAsk = false; activity.musicPicker.launch(null) }) { Text("Choose folder") } },

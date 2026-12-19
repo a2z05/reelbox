@@ -70,7 +70,21 @@ import java.util.Date
 
 class MainActivity : ComponentActivity() {
     var inForeground by mutableStateOf(true)
-    override fun onStart() { super.onStart(); inForeground = true }
+    override fun onStart() { super.onStart(); inForeground = true; autoAdd() }
+
+    private var lastScan = 0L
+
+    /* Looks for new videos in linked folders every time the app opens, not only after a restart */
+    fun autoAdd() {
+        if (store.get("autoLink", "true") != "true" || store.folders.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (now - lastScan < 20_000) return
+        lastScan = now
+        Thread {
+            val fresh = store.newInFolders()
+            if (fresh.isNotEmpty()) runOnUiThread { store.add(fresh); say("${fresh.size} new videos added") }
+        }.start()
+    }
     override fun onStop() { inForeground = false; if (store.get("lock", "false") == "true") locked = true; super.onStop() }
 
     fun say(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
@@ -78,6 +92,8 @@ class MainActivity : ComponentActivity() {
     lateinit var store: Store
     lateinit var smart: Smart
     val budget by lazy { BudgetRunner(this, store) }
+    var budgetOpen by mutableStateOf(false)
+    var pendingUpdate by mutableStateOf<UpdateInfo?>(null)
     val music by lazy { Music(this, store, smart) }
     val musicPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -154,11 +170,7 @@ class MainActivity : ComponentActivity() {
         if (store.get("background", "false") == "true") keepAlive(true)
         if (store.get("lock", "false") == "true") locked = true
         setContent { Theme(store) { if (locked) LockScreen(inForeground) { authenticate() } else App(store, this) } }
-        if (savedInstanceState == null) update(this, true, ::say)
-        if (store.get("autoLink", "true") == "true" && store.folders.isNotEmpty()) Thread {
-            val fresh = store.newInFolders()
-            if (fresh.isNotEmpty()) runOnUiThread { store.add(fresh); say("${fresh.size} new videos added") }
-        }.start()
+        if (savedInstanceState == null) checkUpdate(this, true, ::say) { pendingUpdate = it }
         if (smart.installed) smart.start(store)
     }
 
@@ -189,14 +201,16 @@ fun Theme(store: Store, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val dark = when (store.get("mode", "Dark")) { "Light" -> false; "System" -> isSystemInDarkTheme(); else -> true }
     val design = designOf(store.get("design", "m3"))
-    val scheme = when {
+    val base = when {
         design.id == "m3" -> m3Scheme(store, dark, context)
         design.expressive && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         else -> design.scheme(dark)
     }
+    val cfg = glassCfg(store)
+    val scheme = if (cfg.sheets) base.copy(surfaceContainerLow = base.surfaceContainerLow.copy(alpha = .72f), surfaceContainerHigh = base.surfaceContainerHigh.copy(alpha = .78f), surfaceContainerHighest = base.surfaceContainerHighest.copy(alpha = .8f)) else base
     val scale = when (store.get("textSize", "Default")) { "Small" -> .9f; "Large" -> 1.15f; "Huge" -> 1.3f; else -> 1f }
     val density = LocalDensity.current
-    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * scale), LocalDesign provides design, LocalGlass provides glassCfg(store)) {
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * scale), LocalDesign provides design, LocalGlass provides cfg) {
         if (design.expressive) MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), shapes = design.shapes, typography = design.typography, content = content)
         else MaterialTheme(colorScheme = scheme, shapes = design.shapes, typography = design.typography, content = content)
     }
@@ -289,7 +303,6 @@ fun App(store: Store, activity: MainActivity) {
 
     val design = designOf(store.get("design", "m3"))
     var picker by remember { mutableStateOf(false) }
-    var budgetOpen by remember { mutableStateOf(false) }
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val ctx = Ctx(
@@ -301,7 +314,7 @@ fun App(store: Store, activity: MainActivity) {
             Box(Modifier.fillMaxSize().then(if (c.design.dots && c.tab != 0) Modifier.dotGrid(MaterialTheme.colorScheme.onSurface.copy(alpha = .18f)) else Modifier)) {
                 when (c.tab) {
                     0 -> Feed(store, activity, add, c.top, c.bottom, c.design)
-                    1 -> Box(Modifier.padding(top = c.top)) { Library(store, add, c.design, c.bottom) { budgetOpen = true } }
+                    1 -> Box(Modifier.padding(top = c.top)) { Library(store, add, c.design, c.bottom) { activity.budgetOpen = true } }
                     else -> Box(Modifier.padding(top = c.top)) {
                         SettingsScreen(store, activity, add, { backup = true }, { restore.launch(arrayOf("application/zip")) }, { picker = true }, c.bottom)
                     }
@@ -317,9 +330,15 @@ fun App(store: Store, activity: MainActivity) {
         if (wizard) Wizard(store, activity, addFromPhone, { linkFolder.launch(null) }, { chooseFiles.launch(arrayOf("video/*", "application/octet-stream")) }) { store.set("setup", "done"); wizard = false }
         else Shell(design, tab, { tab = it }, add) { body(ctx) }
     }
-    if (methods) AddMethods({ methods = false }, { methods = false; addFromPhone() }, { methods = false; linkFolder.launch(null) }, { methods = false; chooseFiles.launch(arrayOf("video/*", "application/octet-stream")) }, { methods = false; budgetOpen = true })
+    if (methods) AddMethods({ methods = false }, { methods = false; addFromPhone() }, { methods = false; linkFolder.launch(null) }, { methods = false; chooseFiles.launch(arrayOf("video/*", "application/octet-stream")) }, { methods = false; activity.budgetOpen = true })
     if (picker) DesignPicker(store) { picker = false }
-    if (budgetOpen) BudgetSheet(store, activity) { budgetOpen = false }
+    if (activity.budgetOpen) BudgetSheet(store, activity) { activity.budgetOpen = false }
+    activity.pendingUpdate?.let { u ->
+        AlertDialog({ activity.pendingUpdate = null }, title = { Text("Update " + u.tag) },
+            text = { Text("A new version is ready" + (if (u.megabytes > 0) " (" + u.megabytes + " MB)" else "") + ". Download and install it now?") },
+            confirmButton = { TextButton({ activity.pendingUpdate = null; installUpdate(activity, u, activity::say) }) { Text("Download") } },
+            dismissButton = { TextButton({ activity.pendingUpdate = null }) { Text("Not now") } })
+    }
 
     importing?.let { list ->
         ImportSheet(list, { importing = null }) { chosen ->

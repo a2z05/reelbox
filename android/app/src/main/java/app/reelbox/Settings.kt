@@ -4,7 +4,10 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -133,9 +136,12 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
         }
     }
 
+    var page by remember { mutableStateOf<String?>(null) }
+    BackHandler(page != null) { page = null }
+
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom)) {
         item {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (page == null) Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)
                     .clickable { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Alignment.Center) {
                     if (photo != null) Image(photo, "Profile photo", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -143,13 +149,42 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                 }
                 OutlinedTextField(store.get("name", ""), { store.set("name", it.take(24)) }, Modifier.padding(start = 16.dp), label = { Text("Your name") }, singleLine = true)
             }
-            Section(design, "Look") {
+            if (page == null) Section(design, "Settings") {
+                row("Look", "Design, mode, text size", Icons.Filled.Palette) { page = "Look" }
+                row("Motion and glass", "Bounce, blur, liquid glass", Icons.Filled.AutoAwesome) { page = "Motion and glass" }
+                row("Import", "Add videos, music, data budget", Icons.Filled.Download) { page = "Import" }
+                row("Playback", "Speed, resume, subtitles", Icons.Filled.PlayArrow) { page = "Playback" }
+                row("Gestures", "Taps, holds and swipes", Icons.Filled.TouchApp) { page = "Gestures" }
+                row("Feed", "What shows up and in what order", Icons.Filled.DynamicFeed) { page = "Feed" }
+                row("Smart features", "AI tags and search", Icons.Filled.Tune) { page = "Smart features" }
+                row("Privacy", "Lock and screen privacy", Icons.Filled.Lock) { page = "Privacy" }
+                row("About", "Version and updates", Icons.Filled.Info) { page = "About" }
+            }
+            page?.let { p ->
+                Row(Modifier.fillMaxWidth().clickable { page = null }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                    Text(p, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            if (page == "Import") Section(design, "Download") {
+                row("Download on a data budget", "Instagram and TikTok videos and photo posts", Icons.Filled.CloudDownload) { activity.budgetOpen = true }
+            }
+            if (page == "Look") Section(design, "Look") {
+                val pickerDark = when (store.get("mode", "Dark")) { "Light" -> false; "System" -> isSystemInDarkTheme(); else -> true }
                 Tile {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(DESIGNS.size) { i -> val d = DESIGNS[i]; FilterChip(design.id == d.id, { store.set("design", d.id) }, { Text(d.name) }) }
+                    Column {
+                        DESIGNS.forEach { d ->
+                            Row(Modifier.fillMaxWidth().clickable { store.set("design", d.id) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Preview(d, pickerDark)
+                                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                    Text(d.name, style = MaterialTheme.typography.titleMedium)
+                                    Text(d.note, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                }
+                                RadioButton(design.id == d.id, { store.set("design", d.id) })
+                            }
+                        }
                     }
                 }
-                row("Design", design.name, Icons.Filled.Palette, openDesign)
                 if (design.id == "m3") choice("Color", "color", listOf("Material You", "Monochrome", "Blue", "Warm"))
                 choice("Mode", "mode", listOf("Dark", "Light", "System"))
                 choice("Video fit", "fit", listOf("Whole video", "Fill screen"))
@@ -157,7 +192,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                 choice("Text size", "textSize", listOf("Default", "Small", "Large", "Huge"))
                 choice("Orientation", "orientation", listOf("Auto", "Portrait", "Landscape")) { activity.applyOrientation() }
             }
-            Section(design, "Motion and glass") {
+            if (page == "Motion and glass") Section(design, "Motion and glass") {
                 toggle("Bouncy scrolling and taps", "bounce", true)
                 if (android.os.Build.VERSION.SDK_INT >= 31) {
                     toggle("Motion blur while scrolling", "motionBlur", true)
@@ -168,12 +203,14 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                         toggle("Seek bar", "glassSeek", true)
                         toggle("Feed buttons", "glassActions", true)
                         toggle("Volume panel", "glassVol", true)
+                        toggle("Feed top bar", "glassTop", true)
+                        toggle("Sheets and dialogs", "glassSheets", true)
                         slider("Glass clarity", "glassClarity", 60)
                     }
                 }
                 toggle("Seek preview", "seekPreview", true)
             }
-            Section(design, "Music for photo posts") {
+            if (page == "Import") Section(design, "Music for photo posts") {
                 var songs by remember { mutableIntStateOf(-1) }
                 val folder = store.get("musicFolder", "")
                 LaunchedEffect(folder) { songs = if (folder.isEmpty()) 0 else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { activity.music.songs(true).size } }
@@ -181,7 +218,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                 toggle("Match songs to photos with AI", "musicAi", true)
                 choice("Seconds per slide", "slideSeconds", listOf("2", "3", "4", "6", "8"), " s")
             }
-            Section(design, "Playback") {
+            if (page == "Playback") Section(design, "Playback") {
                 choice("Default speed", "speed", listOf("1", "1.25", "1.5", "2", "0.75", "0.5"), "×")
                 toggle("Resume where you left off", "resume", true)
                 toggle("Keep screen on", "awake", true)
@@ -189,7 +226,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                 toggle("Scroll to next when a video ends", "autoNext")
                 choice("Subtitle size", "subSize", listOf("1", "1.5", "2", "0.75"), "×")
             }
-            Section(design, "Gestures") {
+            if (page == "Gestures") Section(design, "Gestures") {
                 choice("Single tap", "tap", listOf("Pause", "Nothing"))
                 choice("Double tap", "doubleTap", listOf("Like", "Seek by side"))
                 choice("Seek step", "seekStep", listOf("10", "5", "15", "30"), " s")
@@ -197,11 +234,11 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                 choice("Hold the middle", "holdMiddle", listOf("Options", "Nothing"))
                 toggle("Vibrate on actions", "haptics", true)
             }
-            Section(design, "Feed") {
+            if (page == "Feed") Section(design, "Feed") {
                 choice("Variety", "variety", listOf("1", "4", "0.2"), "  (0.2 favorites, 4 surprise)")
                 toggle("Hide watched videos", "hideWatched")
             }
-            Section(design, "Videos") {
+            if (page == "Import") Section(design, "Add and manage videos") {
                 row("Add videos", "${store.videos.size} added, ${store.videos.count { it.liked }} liked", Icons.Filled.Add, add)
                 row("Back up", "Save or share", Icons.Filled.Backup, backup)
                 row("Restore", "Open a Reelsbox backup", Icons.Filled.Restore, restore)
@@ -210,7 +247,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                 row("Manage tags", "Rename, merge or delete", Icons.Filled.Edit) { manageTags = true }
                 row("Run setup again", "Look, profile and import", Icons.Filled.Tune) { store.set("setup", "show") }
             }
-            Section(design, "Smart features") {
+            if (page == "Smart features") Section(design, "Smart features") {
                 val smart = activity.smart
                 if (!smart.installed) {
                     row("Download the AI model", if (smart.downloading) "Downloading ${(smart.progress * 100).toInt()}%" else smart.status.ifEmpty { "154 MB, one time. Everything runs on your phone." }, Icons.Filled.AutoAwesome) { smart.download() }
@@ -221,7 +258,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                     row("Delete the model", "Frees about 154 MB", Icons.Filled.Delete) { confirmModel = true }
                 }
             }
-            Section(design, "Privacy") {
+            if (page == "Privacy") Section(design, "Privacy") {
                 toggle("Lock with fingerprint or screen lock", "lock") { on ->
                     if (on && !activity.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure) {
                         store.set("lock", "false"); activity.say("Set a screen lock in Android settings first")
@@ -233,9 +270,9 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
                 }
                 row("Clear watch history", "Keeps likes and collections", Icons.Filled.Delete) { confirmClear = true }
             }
-            Section(design, "About") {
+            if (page == "About") Section(design, "About") {
                 row("Made by a2z (Vnerxy)", "github.com/a2z05", Icons.Filled.Code) { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/a2z05"))) }
-                row("Check for update", "Also checked when the app opens", Icons.Filled.Sync) { update(activity, false, activity::say) }
+                row("Check for update", "Asks before it downloads anything", Icons.Filled.Sync) { checkUpdate(activity, false, activity::say) { activity.pendingUpdate = it } }
             }
         }
     }

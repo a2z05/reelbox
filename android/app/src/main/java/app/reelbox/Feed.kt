@@ -95,6 +95,7 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
     var tagFor by remember { mutableStateOf<Video?>(null) }
     var tagSheet by remember { mutableStateOf<Video?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
+    val topBackdrop = rememberLayerBackdrop()
     var songFor by remember { mutableStateOf<Video?>(null) }
     fun tint(on: Boolean) = Color.White.copy(alpha = if (on) 1f else .5f)
 
@@ -179,7 +180,7 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
 
             val motion = LocalGlass.current
             val fling = if (motion.bounce) PagerDefaults.flingBehavior(pager, snapAnimationSpec = spring(dampingRatio = .72f, stiffness = 320f)) else PagerDefaults.flingBehavior(pager)
-            VerticalPager(pager, Modifier.fillMaxSize(), flingBehavior = fling) { page ->
+            VerticalPager(pager, Modifier.fillMaxSize().then(if (motion.top) Modifier.layerBackdrop(topBackdrop) else Modifier), flingBehavior = fling) { page ->
                 Box(Modifier.fillMaxSize().graphicsLayer {
                     if (motion.motionBlur) {
                         val away = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
@@ -197,6 +198,7 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
             tagSheet?.let { v -> TagSheet(store, v, { activity.smart.resuggest(store) }) { tagSheet = null } }
             songFor?.let { v -> SongDialog(v, activity, store, player) { songFor = null } }
         }
+        if (LocalGlass.current.top) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(top + 56.dp).liquid(topBackdrop, androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp), fill = .05f))
         FeedTop(design, feed, { feed = it }, store, add, top) { searchOpen = true }
         if (searchOpen) SearchSheet(store, activity, { feed = it; searchOpen = false }) { searchOpen = false }
     }
@@ -248,7 +250,7 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
     val smoothPos by animateFloatAsState(if (active) position else 0f, tween(if (still) 0 else 240, easing = LinearEasing), label = "wave")
     val glass = LocalGlass.current
     val vb = rememberLayerBackdrop()
-    val captured = glass.seek || glass.actions || glass.motionBlur
+    val captured = glass.seek || glass.actions || glass.motionBlur || glass.top
     val capture = if (captured) Modifier.layerBackdrop(vb) else Modifier
     var held by remember { mutableStateOf(false) }
     val g = design.glyphs()

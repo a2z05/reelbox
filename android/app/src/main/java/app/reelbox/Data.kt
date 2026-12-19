@@ -109,6 +109,7 @@ class Store(private val context: Context) {
         val resolver = context.contentResolver
         val out = ArrayList<Video>()
         fun walk(parent: String) {
+          try {
             val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent)
             resolver.query(children, arrayOf("document_id", "_display_name", "mime_type", "_size", "last_modified"), null, null, null)?.use { c ->
                 while (c.moveToNext()) {
@@ -123,6 +124,7 @@ class Store(private val context: Context) {
                     }
                 }
             }
+          } catch (e: Exception) { }
         }
         walk(android.provider.DocumentsContract.getTreeDocumentId(tree))
         return out

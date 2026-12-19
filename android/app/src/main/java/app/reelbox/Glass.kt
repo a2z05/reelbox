@@ -43,6 +43,7 @@ import kotlin.math.roundToInt
 class GlassCfg(
     val nav: Boolean = false, val seek: Boolean = false, val actions: Boolean = false, val volume: Boolean = false, val preview: Boolean = true,
     val clarity: Float = .6f, val bounce: Boolean = true, val motionBlur: Boolean = false, val blurAmount: Float = .5f,
+    val top: Boolean = false, val sheets: Boolean = false,
 )
 
 val LocalGlass = compositionLocalOf { GlassCfg() }
@@ -55,6 +56,7 @@ fun glassCfg(store: Store): GlassCfg {
         on("glassNav"), on("glassSeek"), on("glassActions"), on("glassVol"), store.get("seekPreview", "true") == "true",
         pct("glassClarity", 60), store.get("bounce", "true") == "true",
         Build.VERSION.SDK_INT >= 31 && store.get("motionBlur", "true") == "true", pct("motionBlurAmount", 50),
+        on("glassTop"), on("glassSheets"),
     )
 }
 

@@ -58,7 +58,7 @@ fun LibraryPlayer(video: Video, store: Store, activity: MainActivity, close: () 
                 IconButton(close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White) }
                 Text(video.name.substringBeforeLast('.'), Modifier.weight(1f), color = Color.White, maxLines = 1, style = MaterialTheme.typography.titleMedium)
                 IconButton({ tags = true }) { Icon(Icons.Filled.Sell, "Tags", tint = Color.White) }
-                IconButton({ send(context, video.uri, if (video.images.isNotEmpty()) "image/*" else "video/*") }) { Icon(Icons.Filled.Share, "Share", tint = Color.White) }
+                IconButton({ send(activity, video.uri, if (video.images.isNotEmpty()) "image/*" else "video/*") }) { Icon(Icons.Filled.Share, "Share", tint = Color.White) }
                 IconButton({ video.hidden = !video.hidden; store.save(); store.revision++ }) { Icon(if (video.hidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, "Hide", tint = Color.White) }
                 IconButton({ confirm = true }) { Icon(Icons.Filled.Delete, "Remove", tint = Color.White) }
             }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -42,7 +43,7 @@ fun AddMethods(close: () -> Unit, phone: () -> Unit, link: () -> Unit, files: ()
 @Composable
 fun Wizard(store: Store, activity: MainActivity, phone: () -> Unit, link: () -> Unit, files: () -> Unit, finish: () -> Unit) {
     var step by remember { mutableIntStateOf(0) }
-    val last = 3
+    val last = 5
     var photoVersion by remember { mutableIntStateOf(0) }
     val dark = when (store.get("mode", "Dark")) { "Light" -> false; "System" -> isSystemInDarkTheme(); else -> true }
     val photoFile = File(activity.filesDir, "photo")
@@ -98,6 +99,22 @@ fun Wizard(store: Store, activity: MainActivity, phone: () -> Unit, link: () -> 
                     MethodRow("Link a folder", "New videos in it are added automatically", Icons.Filled.Folder, link)
                     MethodRow("Choose files", "Pick videos one by one from any app", Icons.Filled.Add, files)
                     Text("${store.videos.size} videos added so far. You can skip this and add them later.", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Low on data? The + button can also download Instagram and TikTok videos and photo posts inside a data limit you set.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                3 -> {
+                    Text("Motion and glass", style = MaterialTheme.typography.headlineMedium)
+                    Text("All optional. You can change them any time in Settings.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    listOf("bounce" to "Bouncy scrolling and taps", "motionBlur" to "Motion blur while scrolling", "glass" to "Liquid glass (needs Android 12 or newer)").forEach { (key, label) ->
+                        val on = store.get(key, if (key == "glass") "false" else "true") == "true"
+                        ListItem({ Text(label) }, Modifier.clickable { store.set(key, (!on).toString()) }, trailingContent = { Switch(on, { store.set(key, it.toString()) }) })
+                    }
+                }
+                4 -> {
+                    Text("Music for photo posts", style = MaterialTheme.typography.headlineMedium)
+                    Text("Photo posts from Instagram and TikTok play as slides. Choose a folder with your music and posts without music get a random song.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    MethodRow("Music folder", if (store.get("musicFolder", "").isEmpty()) "Not chosen yet" else "Chosen. Change it in Settings.", Icons.Filled.MusicNote, { activity.musicPicker.launch(null) })
+                    val ai = store.get("musicAi", "true") == "true"
+                    ListItem({ Text("Match songs to photos with AI") }, Modifier.clickable { store.set("musicAi", (!ai).toString()) }, supportingContent = { Text("Needs the AI model from Settings. Otherwise songs are random.") }, trailingContent = { Switch(ai, { store.set("musicAi", it.toString()) }) })
                 }
                 else -> {
                     Text("How should it play?", style = MaterialTheme.typography.headlineMedium)

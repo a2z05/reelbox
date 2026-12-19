@@ -2,6 +2,11 @@ package app.reelbox
 
 import android.content.Intent
 import android.media.AudioManager
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.graphicsLayer
 import android.media.MediaMetadataRetriever
 import android.view.KeyEvent
 import com.kashif_e.backdrop.Backdrop
@@ -73,6 +78,14 @@ class MainActivity : ComponentActivity() {
     lateinit var store: Store
     lateinit var smart: Smart
     val budget by lazy { BudgetRunner(this, store) }
+    val music by lazy { Music(this, store, smart) }
+    val musicPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            store.set("musicFolder", uri.toString())
+            Thread { val n = music.songs(true).size; runOnUiThread { say("$n songs found") } }.start()
+        }
+    }
     var volTick by mutableIntStateOf(0)
     var volume by mutableFloatStateOf(0f)
 
@@ -301,10 +314,10 @@ fun App(store: Store, activity: MainActivity) {
         }
     }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        if (wizard) Wizard(store, activity, addFromPhone, { linkFolder.launch(null) }, { chooseFiles.launch(arrayOf("video/*")) }) { store.set("setup", "done"); wizard = false }
+        if (wizard) Wizard(store, activity, addFromPhone, { linkFolder.launch(null) }, { chooseFiles.launch(arrayOf("video/*", "application/octet-stream")) }) { store.set("setup", "done"); wizard = false }
         else Shell(design, tab, { tab = it }, add) { body(ctx) }
     }
-    if (methods) AddMethods({ methods = false }, { methods = false; addFromPhone() }, { methods = false; linkFolder.launch(null) }, { methods = false; chooseFiles.launch(arrayOf("video/*")) }, { methods = false; budgetOpen = true })
+    if (methods) AddMethods({ methods = false }, { methods = false; addFromPhone() }, { methods = false; linkFolder.launch(null) }, { methods = false; chooseFiles.launch(arrayOf("video/*", "application/octet-stream")) }, { methods = false; budgetOpen = true })
     if (picker) DesignPicker(store) { picker = false }
     if (budgetOpen) BudgetSheet(store, activity) { budgetOpen = false }
 
@@ -365,7 +378,7 @@ fun Thumbnail(video: Video, modifier: Modifier, scale: ContentScale = ContentSca
     val context = LocalContext.current
     val image by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, video.id) {
         value = withContext(Dispatchers.IO) {
-            runCatching { context.contentResolver.loadThumbnail(video.uri, Size(360, 480), null).asImageBitmap() }.getOrNull()
+            runCatching { context.contentResolver.loadThumbnail(thumbSource(video), Size(360, 480), null).asImageBitmap() }.getOrNull()
                 ?: runCatching {
                     val r = MediaMetadataRetriever()
                     try { r.setDataSource(context, video.uri); r.getFrameAtTime(1_000_000)?.asImageBitmap() } finally { r.release() }
@@ -393,7 +406,11 @@ fun Action(glyph: Glyph, label: String, tint: Color = Color.White, backdrop: Bac
         ring -> Modifier.border(1.dp, Color.White.copy(alpha = .6f), CircleShape)
         else -> Modifier
     }
-    Box(Modifier.size(if (plain) 56.dp else 52.dp).then(look).clip(CircleShape).clickable(onClick = onClick), Alignment.Center) {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val bounce = LocalGlass.current.bounce
+    val press by animateFloatAsState(if (pressed && bounce) .82f else 1f, spring(dampingRatio = .42f, stiffness = 600f), label = "press")
+    Box(Modifier.size(if (plain) 56.dp else 52.dp).graphicsLayer { scaleX = press; scaleY = press }.then(look).clip(CircleShape).clickable(interactionSource = src, indication = null, onClick = onClick), Alignment.Center) {
         GlyphIcon(glyph, label, Modifier.size(if (plain) 34.dp else 24.dp), tint)
     }
 }

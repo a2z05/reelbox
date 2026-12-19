@@ -18,6 +18,11 @@
 - A tag button on every design's feed for adding tags, and a separate search for tags or AI descriptions
 - Liquid glass (blur and refraction over the playing video) for the nav bar, seek bar, feed buttons and volume panel, plus a frame preview while you drag the seek bar
 - Six designs, each with its own icon set
+- Photo posts from Instagram and TikTok stay together as one slide post, with a random song from a folder you choose (optionally matched to the photos by the on-device AI) and a button to change it
+- Download on a data budget from Instagram (reels, saved, hashtag) and TikTok (for you, search), including photo posts
+- Motion blur and bouncy scrolling, both on by default and adjustable
+- Setup wizard covers look, motion and glass, and music
+- Backups can include tags, AI feedback and the AI analysis
 - Your tags teach the on-device AI, and backups can carry tags, AI feedback and the AI analysis
 - In-app updates from GitHub Releases
 

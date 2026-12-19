@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.kashif_e.backdrop.Backdrop
@@ -37,51 +39,73 @@ import com.kashif_e.backdrop.shadow.Shadow
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-/* Which parts of the app are liquid glass. One menu in Settings drives every design. */
-class GlassCfg(val nav: Boolean = false, val seek: Boolean = false, val actions: Boolean = false, val volume: Boolean = false, val preview: Boolean = true)
+/* Look and motion settings that every design shares. One menu in Settings drives them. */
+class GlassCfg(
+    val nav: Boolean = false, val seek: Boolean = false, val actions: Boolean = false, val volume: Boolean = false, val preview: Boolean = true,
+    val clarity: Float = .6f, val bounce: Boolean = true, val motionBlur: Boolean = false, val blurAmount: Float = .5f,
+)
 
 val LocalGlass = compositionLocalOf { GlassCfg() }
 
 fun glassCfg(store: Store): GlassCfg {
     val master = Build.VERSION.SDK_INT >= 31 && store.get("glass", "false") == "true"
     fun on(key: String) = master && store.get(key, "true") == "true"
-    return GlassCfg(on("glassNav"), on("glassSeek"), on("glassActions"), on("glassVol"), store.get("seekPreview", "true") == "true")
+    fun pct(key: String, d: Int) = (store.get(key, d.toString()).toIntOrNull() ?: d).coerceIn(0, 100) / 100f
+    return GlassCfg(
+        on("glassNav"), on("glassSeek"), on("glassActions"), on("glassVol"), store.get("seekPreview", "true") == "true",
+        pct("glassClarity", 60), store.get("bounce", "true") == "true",
+        Build.VERSION.SDK_INT >= 31 && store.get("motionBlur", "true") == "true", pct("motionBlurAmount", 50),
+    )
 }
 
-/* Blur, refraction and a rim light over whatever the backdrop captured */
-fun Modifier.liquid(backdrop: Backdrop, shape: Shape, strong: Boolean = false, fill: Float = .10f): Modifier = drawBackdrop(
-    backdrop = backdrop,
-    shape = { shape },
-    effects = {
-        vibrancy()
-        blur((if (strong) 8 else 3).dp.toPx())
-        lens((if (strong) 20 else 12).dp.toPx(), (if (strong) 36 else 22).dp.toPx())
-    },
-    highlight = { Highlight.Ambient },
-    shadow = { Shadow(radius = 10.dp, color = Color.Black.copy(alpha = .18f)) },
-    onDrawSurface = { drawRect(Color.White.copy(alpha = fill)) },
-)
+/* Blur, refraction and a rim light over what the backdrop captured, tinted by the current theme */
+@Composable
+fun Modifier.liquid(backdrop: Backdrop, shape: Shape, strong: Boolean = false, fill: Float = .10f): Modifier {
+    val scheme = MaterialTheme.colorScheme
+    val clarity = LocalGlass.current.clarity
+    val tint = lerp(Color.White, scheme.primary, .22f)
+    val alpha = (fill * (1.2f - clarity)).coerceAtLeast(.01f)
+    val blurDp = ((if (strong) 7f else 3f) * (1.3f - clarity)).coerceAtLeast(.5f)
+    val shade = scheme.scrim
+    return drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = {
+            vibrancy()
+            blur(blurDp.dp.toPx())
+            lens((if (strong) 22 else 14).dp.toPx(), (if (strong) 40 else 26).dp.toPx())
+        },
+        highlight = { Highlight.Ambient },
+        shadow = { Shadow(radius = 10.dp, color = shade.copy(alpha = .16f)) },
+        onDrawSurface = { drawRect(tint.copy(alpha = alpha)) },
+    )
+}
 
-/* A floating glass tab bar that replaces the design's own bar */
+/* The glass tab bar keeps the design's own layout: floating pill, full-width bar, round dock or centered plus */
 @Composable
 fun GlassNav(d: Design, tab: Int, onTab: (Int) -> Unit, backdrop: Backdrop, modifier: Modifier = Modifier) {
     val g = d.glyphs()
-    val ink = if (tab == 0) Color.White else MaterialTheme.colorScheme.onSurface
+    val scheme = MaterialTheme.colorScheme
+    val ink = if (tab == 0) Color.White else scheme.onSurface
+    val dock = d.nav == Nav.Dock
+    val tiktok = d.nav == Nav.TikTok
+    val wide = !dock && d.nav != Nav.Floating && d.nav != Nav.Toolbar
+    val shape: Shape = if (dock) CircleShape else MaterialTheme.shapes.extraLarge
+    val pill: Shape = if (dock) CircleShape else RoundedCornerShape(24.dp)
+    val labels = !dock && !tiktok && d.nav != Nav.IconBar
     Row(
-        modifier.navigationBarsPadding().padding(bottom = 12.dp)
-            .liquid(backdrop, RoundedCornerShape(36.dp), strong = true, fill = .08f)
-            .padding(6.dp),
-        Arrangement.spacedBy(4.dp),
+        modifier.navigationBarsPadding().padding(bottom = 12.dp).then(if (wide) Modifier.padding(horizontal = 14.dp).fillMaxWidth() else Modifier)
+            .liquid(backdrop, shape, strong = true, fill = .08f).padding(6.dp),
+        Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
-        TABS.forEachIndexed { i, (label, _) ->
+        for (i in 0..2) {
             val on = tab == i
-            Column(
-                Modifier.clip(RoundedCornerShape(28.dp)).background(if (on) ink.copy(alpha = .2f) else Color.Transparent)
-                    .clickable { onTab(i) }.padding(horizontal = 18.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                GlyphIcon(g.nav(i, on), label, tint = ink)
-                Text(label, color = ink, style = MaterialTheme.typography.labelSmall)
+            if (tiktok && i == 1) { Box(Modifier.weight(1f), Alignment.Center) { PlusButton { onTab(1) } }; continue }
+            val cell = (if (wide) Modifier.weight(1f) else Modifier).clip(pill)
+                .background(if (on) scheme.primary.copy(alpha = .28f) else Color.Transparent).clickable { onTab(i) }
+            Column(cell.padding(horizontal = if (dock) 12.dp else 18.dp, vertical = if (dock) 12.dp else 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                GlyphIcon(g.nav(i, on), TABS[i].first, Modifier.size(if (dock) 26.dp else 24.dp), ink)
+                if (labels) Text(TABS[i].first, color = ink, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -90,6 +114,7 @@ fun GlassNav(d: Design, tab: Int, onTab: (Int) -> Unit, backdrop: Backdrop, modi
 /* Replaces the system volume bar while the app is open */
 @Composable
 fun VolumePanel(activity: MainActivity, backdrop: Backdrop) {
+    val scheme = MaterialTheme.colorScheme
     val tick = activity.volTick
     var show by remember { mutableStateOf(false) }
     LaunchedEffect(tick) { if (tick > 0) { show = true; delay(1800); show = false } }
@@ -99,7 +124,7 @@ fun VolumePanel(activity: MainActivity, backdrop: Backdrop) {
     Box(Modifier.fillMaxSize(), Alignment.CenterEnd) {
         AnimatedVisibility(show, enter = fadeIn() + slideInHorizontally { it }, exit = fadeOut() + slideOutHorizontally { it }) {
             Box(
-                Modifier.padding(end = 14.dp).size(60.dp, 240.dp).liquid(backdrop, RoundedCornerShape(30.dp), strong = true, fill = .06f)
+                Modifier.padding(end = 14.dp).size(60.dp, 240.dp).liquid(backdrop, MaterialTheme.shapes.extraLarge, strong = true, fill = .06f)
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(onVerticalDrag = { change, _ ->
                             val f = 1f - (change.position.y / size.height).coerceIn(0f, 1f)
@@ -111,10 +136,10 @@ fun VolumePanel(activity: MainActivity, backdrop: Backdrop) {
                     },
             ) {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(maxOf(level, .14f)).padding(5.dp)
-                    .clip(RoundedCornerShape(26.dp)).background(Color.White.copy(alpha = .9f)))
+                    .clip(MaterialTheme.shapes.large).background(scheme.primary.copy(alpha = .92f)))
                 Icon(
                     when { level <= 0f -> Icons.AutoMirrored.Filled.VolumeOff; level < .5f -> Icons.AutoMirrored.Filled.VolumeDown; else -> Icons.AutoMirrored.Filled.VolumeUp },
-                    "Volume", Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), tint = Color.Black.copy(alpha = .75f))
+                    "Volume", Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), tint = scheme.onPrimary)
             }
         }
     }

@@ -7,6 +7,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.view.LayoutInflater
@@ -68,7 +72,7 @@ fun feedList(store: Store, smart: Smart, feed: String): List<Video> =
     } else store.rank(feed)
 
 fun mediaFor(activity: MainActivity, v: Video): MediaItem {
-    val builder = MediaItem.Builder().setUri(v.uri)
+    val builder = MediaItem.Builder().setUri(if (v.images.isNotEmpty()) Uri.parse(v.music) else v.uri)
     if (v.subtitle.isNotEmpty()) {
         val file = File(activity.filesDir, "subs/${v.id}.${v.subtitle}")
         if (file.exists()) builder.setSubtitleConfigurations(listOf(
@@ -91,6 +95,7 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
     var tagFor by remember { mutableStateOf<Video?>(null) }
     var tagSheet by remember { mutableStateOf<Video?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
+    var songFor by remember { mutableStateOf<Video?>(null) }
     fun tint(on: Boolean) = Color.White.copy(alpha = if (on) 1f else .5f)
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -140,8 +145,7 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
                 paused = false
                 position = 0f
                 player.setPlaybackSpeed(store.get("speed", "1").toFloat())
-                player.setMediaItem(mediaFor(activity, current))
-                player.prepare()
+                if (current.images.isEmpty() || current.music.isNotEmpty()) { player.setMediaItem(mediaFor(activity, current)); player.prepare() } else player.clearMediaItems()
                 if (store.get("resume", "true") == "true" && current.lastPos > .03f && current.duration > 0) player.seekTo((current.lastPos * current.duration).toLong())
                 if (pager.settledPage >= queue.lastIndex - 1 && queue.size > 1) queue.addAll(feedList(store, activity.smart, feed))
                 try {
@@ -173,14 +177,25 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
                 player.playWhenReady = (activity.inForeground || store.get("background", "false") == "true") && !paused && more == null && collect == null && tagFor == null && tagSheet == null && !searchOpen
             }
 
-            VerticalPager(pager, Modifier.fillMaxSize()) { page ->
-                Clip(store, activity, queue[page], player, page == pager.settledPage, position, bottom, design,
-                    onPause = { paused = !paused }, onMore = { more = queue[page] }, onTag = { feed = "t:$it" }, onTags = { tagSheet = queue[page] })
+            val motion = LocalGlass.current
+            val fling = if (motion.bounce) PagerDefaults.flingBehavior(pager, snapAnimationSpec = spring(dampingRatio = .72f, stiffness = 320f)) else PagerDefaults.flingBehavior(pager)
+            VerticalPager(pager, Modifier.fillMaxSize(), flingBehavior = fling) { page ->
+                Box(Modifier.fillMaxSize().graphicsLayer {
+                    if (motion.motionBlur) {
+                        val away = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
+                        val radius = away * 38f * motion.blurAmount
+                        renderEffect = if (radius > .5f) BlurEffect(0f, radius, TileMode.Clamp) else null
+                    }
+                }) {
+                    Clip(store, activity, queue[page], player, page == pager.settledPage, position, bottom, design,
+                        onPause = { paused = !paused }, onMore = { more = queue[page] }, onTag = { feed = "t:$it" }, onTags = { tagSheet = queue[page] }, paused = paused, onSong = { songFor = queue[page] })
+                }
             }
             more?.let { v -> MoreSheet(store, v, player, { more = null }, { subTarget = v; subtitles.launch(arrayOf("*/*")) }, { collect = v }, { tagFor = v }) }
             collect?.let { v -> CollectionDialog(store, listOf(v.id)) { collect = null } }
             tagFor?.let { v -> TagDialog(store, v) { tagFor = null } }
             tagSheet?.let { v -> TagSheet(store, v, { activity.smart.resuggest(store) }) { tagSheet = null } }
+            songFor?.let { v -> SongDialog(v, activity, store, player) { songFor = null } }
         }
         FeedTop(design, feed, { feed = it }, store, add, top) { searchOpen = true }
         if (searchOpen) SearchSheet(store, activity, { feed = it; searchOpen = false }) { searchOpen = false }
@@ -221,7 +236,7 @@ fun MoreSheet(store: Store, v: Video, player: ExoPlayer, close: () -> Unit, addS
 fun clock(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
 
 @Composable
-fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, active: Boolean, position: Float, bottom: Dp, design: Design, onPause: () -> Unit, onMore: () -> Unit, onTag: (String) -> Unit, onTags: () -> Unit) {
+fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, active: Boolean, position: Float, bottom: Dp, design: Design, onPause: () -> Unit, onMore: () -> Unit, onTag: (String) -> Unit, onTags: () -> Unit, paused: Boolean = false, onSong: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val heart = remember { Animatable(0f) }
     val haptic = LocalHapticFeedback.current
@@ -233,7 +248,7 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
     val smoothPos by animateFloatAsState(if (active) position else 0f, tween(if (still) 0 else 240, easing = LinearEasing), label = "wave")
     val glass = LocalGlass.current
     val vb = rememberLayerBackdrop()
-    val captured = glass.seek || glass.actions
+    val captured = glass.seek || glass.actions || glass.motionBlur
     val capture = if (captured) Modifier.layerBackdrop(vb) else Modifier
     var held by remember { mutableStateOf(false) }
     val g = design.glyphs()
@@ -254,7 +269,8 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
     }
 
     Box(Modifier.fillMaxSize()) {
-        if (active) AndroidView(
+        if (video.images.isNotEmpty()) SlidePost(video, active, paused, store.get("slideSeconds", "4").toIntOrNull() ?: 4, if (fill) ContentScale.Crop else ContentScale.Fit, Modifier.fillMaxSize().then(capture))
+        else if (active) AndroidView(
             factory = { c -> (if (captured) LayoutInflater.from(c).inflate(R.layout.player_texture, null) as PlayerView else PlayerView(c)).apply { useController = false; keepScreenOn = store.get("awake", "true") == "true" } },
             modifier = Modifier.fillMaxSize().then(capture),
             update = {
@@ -299,6 +315,7 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
             Action(if (video.liked) g.liked else g.like, if (video.liked) "Unlike" else "Like", if (video.liked) design.like else Color.White, glassBack) { like(!video.liked); buzz() }
             Action(g.tag, "Tags", Color.White, glassBack) { onTags() }
             Action(g.share, "Share", Color.White, glassBack) { send(activity, video.uri, "video/*") }
+            if (video.images.isNotEmpty()) Action(Glyph(Icons.Filled.MusicNote), "Song", Color.White, glassBack) { onSong() }
             Action(g.more, "More", Color.White, glassBack) { onMore() }
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = bottom)) {

@@ -226,6 +226,7 @@ class Smart(private val context: Context) {
     }
 
     private fun embedVideo(v: Video): FloatArray? {
+        if (v.images.isNotEmpty()) return embedImages(v.images.take(3))
         val r = MediaMetadataRetriever()
         return try {
             r.setDataSource(context, v.uri)
@@ -321,6 +322,27 @@ class Smart(private val context: Context) {
         saveEmb()
         return added
     }
+
+    /* The average look of a few photos, used to match them to a song */
+    fun embedImages(uris: List<String>): FloatArray? {
+        if (!ready) return null
+        val vecs = uris.mapNotNull { u ->
+            runCatching {
+                val src = android.graphics.ImageDecoder.createSource(context.contentResolver, android.net.Uri.parse(u))
+                val bmp = android.graphics.ImageDecoder.decodeBitmap(src) { d, info, _ ->
+                    val m = maxOf(info.size.width, info.size.height)
+                    d.setTargetSampleSize((m / 512).coerceAtLeast(1))
+                    d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+                try { imageEmbed(bmp) } finally { bmp.recycle() }
+            }.getOrNull()
+        }
+        if (vecs.isEmpty()) return null
+        return norm(FloatArray(vecs[0].size) { i -> vecs.sumOf { it[i].toDouble() }.toFloat() })
+    }
+
+    fun embedText(s: String): FloatArray? = if (ready) runCatching { textEmbed(s) }.getOrNull() else null
+    fun similarity(a: FloatArray, b: FloatArray): Float = dot(a, b)
 
     fun search(query: String, ids: Collection<Long>): Map<Long, Float> {
         val q = textEmbed(query)

@@ -30,8 +30,9 @@ fun guess(path: String, name: String): String {
 
 fun strings(o: JSONObject, k: String, d: List<String>): List<String> = o.optJSONArray(k)?.let { a -> List(a.length()) { a.getString(it) } } ?: d
 
-class Video(val id: Long, val name: String, val size: Long, val date: Long, source: String, var duration: Long = 0, val width: Int = 0, val height: Int = 0, val link: String = "") {
+class Video(val id: Long, val name: String, val size: Long, val date: Long, source: String, var duration: Long = 0, val width: Int = 0, val height: Int = 0, val link: String = "", val images: List<String> = emptyList()) {
     var source by mutableStateOf(source)
+    var music by mutableStateOf("")
     var liked by mutableStateOf(false)
     var views = 0
     var score = 0.0
@@ -44,7 +45,8 @@ class Video(val id: Long, val name: String, val size: Long, val date: Long, sour
     var aiTags by mutableStateOf(listOf<String>())
     var aiDeny = listOf<String>()
     val uri: Uri get() = if (link.isNotEmpty()) Uri.parse(link) else ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
-    fun json(marks: Boolean = true, withTags: Boolean = true) = JSONObject().put("id", id).put("name", name).put("size", size).put("date", date).put("source", source).put("duration", duration).put("width", width).put("height", height).put("link", link)
+    fun json(marks: Boolean = true, withTags: Boolean = true) = baseJson(marks, withTags).also { if (images.isNotEmpty()) it.put("images", JSONArray(images)); if (music.isNotEmpty()) it.put("music", music) }
+    private fun baseJson(marks: Boolean, withTags: Boolean) = JSONObject().put("id", id).put("name", name).put("size", size).put("date", date).put("source", source).put("duration", duration).put("width", width).put("height", height).put("link", link)
         .also { if (marks) it.put("liked", liked).put("views", views).put("score", score).put("seen", seen).put("hidden", hidden).put("lastPos", lastPos.toDouble()).put("subtitle", subtitle); if (withTags) it.put("tags", JSONArray(tags)).put("aiTags", JSONArray(aiTags)).put("aiDeny", JSONArray(aiDeny)) }
     fun marks(o: JSONObject) {
         liked = o.optBoolean("liked", liked); views = o.optInt("views", views)
@@ -68,7 +70,7 @@ class Store(private val context: Context) {
             val list = o.getJSONArray("videos")
             for (i in 0 until list.length()) {
                 val j = list.getJSONObject(i)
-                videos.add(Video(j.getLong("id"), j.getString("name"), j.getLong("size"), j.getLong("date"), j.getString("source"), j.optLong("duration"), j.optInt("width"), j.optInt("height"), j.optString("link")).apply { marks(j) })
+                videos.add(Video(j.getLong("id"), j.getString("name"), j.getLong("size"), j.getLong("date"), j.getString("source"), j.optLong("duration"), j.optInt("width"), j.optInt("height"), j.optString("link"), strings(j, "images", emptyList())).apply { music = j.optString("music"); marks(j) })
             }
             val s = o.getJSONObject("settings")
             s.keys().forEach { settings[it] = s.getString(it) }
@@ -114,8 +116,8 @@ class Store(private val context: Context) {
                     val name = c.getString(1) ?: continue
                     val mime = c.getString(2) ?: ""
                     if (mime == android.provider.DocumentsContract.Document.MIME_TYPE_DIR) {
-                        if (!name.startsWith(".")) walk(docId)
-                    } else if (mime.startsWith("video/")) {
+                        if (name !in setOf(".thumbnails", ".trash", ".Trash", ".cache", ".Trashed")) walk(docId)
+                    } else if (mime.startsWith("video/") || isVideoName(name)) {
                         val link = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, docId).toString()
                         out.add(Video(linkId(link), name, c.getLong(3), c.getLong(4), guess(docId, name), link = link))
                     }
@@ -130,6 +132,7 @@ class Store(private val context: Context) {
         context.contentResolver.query(uri, arrayOf("_display_name", "_size"), null, null, null)?.use { c ->
             if (!c.moveToFirst()) return@use null
             val name = c.getString(0) ?: return@use null
+            if (context.contentResolver.getType(uri)?.startsWith("video/") != true && !isVideoName(name)) return@use null
             Video(linkId(uri.toString()), name, c.getLong(1), System.currentTimeMillis(), guess("", name), link = uri.toString())
         }
 
@@ -271,3 +274,6 @@ val mediaPermissions: Array<String> = when {
     Build.VERSION.SDK_INT >= 33 -> arrayOf("android.permission.READ_MEDIA_VIDEO")
     else -> arrayOf("android.permission.READ_EXTERNAL_STORAGE")
 }
+
+/* Some apps save videos with a generic file type, so the extension counts too */
+fun isVideoName(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("mp4", "mov", "m4v", "webm", "mkv", "3gp", "avi")

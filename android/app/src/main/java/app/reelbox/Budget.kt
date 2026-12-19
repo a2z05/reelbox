@@ -7,10 +7,14 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.content.ContentValues
+import android.net.Uri
 import android.provider.MediaStore
 import android.webkit.CookieManager
 import android.webkit.WebView
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebResourceResponse
 import android.webkit.WebViewClient
 import java.io.ByteArrayInputStream
@@ -142,16 +146,27 @@ fun siteCookie(tiktok: Boolean): String = CookieManager.getInstance().getCookie(
 fun siteLoggedIn(tiktok: Boolean): Boolean = "sessionid=" in siteCookie(tiktok)
 
 class Variant(val url: String, val width: Int, val height: Int, val size: Long = -1) { val short get() = minOf(width, height) }
-class Candidate(val id: String, val name: String, val durationSec: Double, val variants: List<Variant>)
+class Candidate(val id: String, val name: String, val durationSec: Double, val variants: List<Variant>, val photos: List<List<Variant>> = emptyList(), val musicUrl: String = "")
 
 private fun JSONObject.str(k: String) = if (isNull(k)) "" else optString(k)
 
 /* Finds every post that has video files, wherever the response nests it */
 private fun medias(o: Any?, out: MutableList<JSONObject>) {
     when (o) {
-        is JSONObject -> if (o.optJSONArray("video_versions") != null && o.has("video_duration")) out.add(o) else o.keys().forEach { medias(o.opt(it), out) }
+        is JSONObject -> if ((o.optJSONArray("video_versions") != null && o.has("video_duration")) || o.optJSONArray("carousel_media") != null || (o.optJSONObject("image_versions2") != null && o.optInt("media_type") == 1)) out.add(o) else o.keys().forEach { medias(o.opt(it), out) }
         is JSONArray -> for (i in 0 until o.length()) medias(o.opt(i), out)
     }
+}
+
+private fun photoVariants(o: JSONObject): List<Variant> {
+    val arr = o.optJSONObject("image_versions2")?.optJSONArray("candidates") ?: return emptyList()
+    val out = ArrayList<Variant>()
+    for (i in 0 until arr.length()) {
+        val c = arr.optJSONObject(i) ?: continue
+        val u = c.str("url")
+        if (u.isNotEmpty()) out.add(Variant(u, c.optInt("width"), c.optInt("height")))
+    }
+    return out
 }
 
 class IgSource(private val meter: BudgetMeter, private val headers: Map<String, String> = emptyMap()) {
@@ -180,7 +195,7 @@ class IgSource(private val meter: BudgetMeter, private val headers: Map<String, 
     }
 
     /* One page of videos plus the cursor for the next page (null when there is no more) */
-    fun page(source: String, cursor: String, query: String = ""): Pair<List<Candidate>, String?> {
+    fun page(source: String, cursor: String, query: String = "", photos: Boolean = true): Pair<List<Candidate>, String?> {
         val j = when (source) {
             "Saved" -> json("$IG/api/v1/feed/saved/posts/" + if (cursor.isEmpty()) "" else "?max_id=$cursor")
             "Search" -> json("$IG/api/v1/tags/web_info/?tag_name=" + java.net.URLEncoder.encode(query.trim().trimStart('#').lowercase().replace(" ", ""), "UTF-8"))
@@ -190,6 +205,19 @@ class IgSource(private val meter: BudgetMeter, private val headers: Map<String, 
         medias(j, found)
         val out = ArrayList<Candidate>()
         for (m in found) {
+            if (m.optJSONArray("video_versions") == null) {
+                if (!photos) continue
+                val key0 = m.str("code").ifEmpty { m.str("pk") }.ifEmpty { m.str("id") }
+                val slides = m.optJSONArray("carousel_media")
+                val items = ArrayList<JSONObject>()
+                if (slides != null) { for (k in 0 until slides.length()) slides.optJSONObject(k)?.let { items.add(it) } } else items.add(m)
+                if (key0.isEmpty() || items.any { it.optJSONArray("video_versions") != null }) continue
+                val sets = items.map { photoVariants(it) }.filter { it.isNotEmpty() }
+                if (sets.isEmpty()) continue
+                val song = m.optJSONObject("music_metadata")?.optJSONObject("music_info")?.optJSONObject("music_asset_info")?.str("progressive_download_url").orEmpty()
+                out.add(Candidate(key0, "ig_$key0.post", 0.0, emptyList(), sets, song))
+                continue
+            }
             val vv = m.optJSONArray("video_versions") ?: continue
             val variants = ArrayList<Variant>()
             for (k in 0 until vv.length()) {
@@ -267,7 +295,7 @@ private fun tiktokItems(o: Any?, out: MutableList<JSONObject>) {
     when (o) {
         is JSONObject -> {
             val v = o.optJSONObject("video")
-            if (v != null && o.has("id") && (v.has("playAddr") || v.has("bitrateInfo"))) out.add(o) else o.keys().forEach { tiktokItems(o.opt(it), out) }
+            if ((v != null && o.has("id") && (v.has("playAddr") || v.has("bitrateInfo"))) || (o.optJSONObject("imagePost") != null && o.has("id"))) out.add(o) else o.keys().forEach { tiktokItems(o.opt(it), out) }
         }
         is JSONArray -> for (i in 0 until o.length()) tiktokItems(o.opt(i), out)
     }
@@ -286,6 +314,7 @@ class TikTokSource(private val activity: MainActivity, private val meter: Budget
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.userAgentString = UA
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 addJavascriptInterface(bridge, "RB")
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) { loaded.complete(Unit) }
@@ -314,7 +343,7 @@ class TikTokSource(private val activity: MainActivity, private val meter: Budget
         return text
     }
 
-    suspend fun page(source: String, cursor: String, query: String): Pair<List<Candidate>, String?> {
+    suspend fun page(source: String, cursor: String, query: String, photos: Boolean = true): Pair<List<Candidate>, String?> {
         val enc = java.net.URLEncoder.encode(query.trim(), "UTF-8")
         val text = if (source == "TTSearch") get("/api/search/item/full/?aid=1988&keyword=$enc&offset=${cursor.ifEmpty { "0" }}&count=12")
         else get("/api/recommend/item_list/?aid=1988&count=12&from_page=fyp")
@@ -323,6 +352,21 @@ class TikTokSource(private val activity: MainActivity, private val meter: Budget
         tiktokItems(j, found)
         val out = ArrayList<Candidate>()
         for (item in found) {
+            val post = item.optJSONObject("imagePost")
+            if (post != null) {
+                if (!photos) continue
+                val imgs = post.optJSONArray("images") ?: continue
+                val sets = ArrayList<List<Variant>>()
+                for (k in 0 until imgs.length()) {
+                    val im = imgs.optJSONObject(k) ?: continue
+                    val u = im.optJSONObject("imageURL")?.optJSONArray("urlList")?.optString(0).orEmpty()
+                    if (u.isNotEmpty()) sets.add(listOf(Variant(u, im.optInt("imageWidth"), im.optInt("imageHeight"))))
+                }
+                val id0 = item.str("id")
+                if (sets.isEmpty() || id0.isEmpty()) continue
+                out.add(Candidate("tt_$id0", "tt_$id0.post", 0.0, emptyList(), sets, item.optJSONObject("music")?.str("playUrl").orEmpty()))
+                continue
+            }
             val v = item.optJSONObject("video") ?: continue
             val variants = ArrayList<Variant>()
             val infos = v.optJSONArray("bitrateInfo")
@@ -379,6 +423,52 @@ class BudgetRunner(private val activity: MainActivity, private val store: Store)
         }
     }
 
+    private fun photoMime(url: String): Pair<String, String> {
+        val path = url.substringBefore('?').lowercase()
+        return when {
+            path.endsWith(".webp") -> "image/webp" to "webp"
+            path.endsWith(".heic") -> "image/heic" to "heic"
+            path.endsWith(".png") -> "image/png" to "png"
+            else -> "image/jpeg" to "jpg"
+        }
+    }
+
+    /* Every photo of a post is saved and kept together as one slide post, with the post's own song if it has one */
+    private suspend fun savePost(c: Candidate, plan: BudgetPlan, ig: IgSource, meter: BudgetMeter, source: String): Video? {
+        val resolver = activity.contentResolver
+        val saved = ArrayList<Uri>()
+        val base = c.name.removeSuffix(".post")
+        var bytes = 0L
+        var song = ""
+        try {
+            for ((i, variants) in c.photos.withIndex()) {
+                currentCoroutineContext().ensureActive()
+                val v = ig.pick(Candidate(c.id, base, 0.0, variants), plan.heightP) { meter.remaining - 150_000 }
+                if (v == null) { saved.forEach { resolver.delete(it, null, null) }; return null }
+                val (mime, ext) = photoMime(v.url)
+                val values = ContentValues().apply { put("_display_name", "${base}_${i + 1}.$ext"); put("mime_type", mime); put("relative_path", "Pictures/Reelsbox") }
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("No storage")
+                saved.add(uri)
+                bytes += resolver.openOutputStream(uri)!!.use { ig.copy(v.url, it) { used = meter.used } }
+            }
+            if (c.musicUrl.isNotEmpty()) runCatching {
+                val values = ContentValues().apply { put("_display_name", "${base}_song.mp3"); put("mime_type", "audio/mpeg"); put("relative_path", "Music/Reelsbox") }
+                val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values) ?: error("No storage")
+                try {
+                    bytes += resolver.openOutputStream(uri)!!.use { ig.copy(c.musicUrl, it) { used = meter.used } }
+                    song = uri.toString()
+                } catch (e: Throwable) { resolver.delete(uri, null, null); throw e }
+            }.onFailure { if (it is BudgetExceeded || it is CancellationException) throw it }
+        } catch (e: Throwable) {
+            saved.forEach { resolver.delete(it, null, null) }
+            throw e
+        }
+        val first = c.photos.first().first()
+        val post = Video(store.linkId("post:" + c.id), c.name, bytes, System.currentTimeMillis(), source, 0, first.width, first.height, saved.first().toString(), saved.map { it.toString() })
+        post.music = if (song.isNotEmpty()) song else activity.music.pick(post.images).orEmpty()
+        return post
+    }
+
     private suspend fun run(plan: BudgetPlan, budget: Long, source: String, query: String) {
         val meter = BudgetMeter(budget)
         val tiktok = source.startsWith("TT")
@@ -386,17 +476,27 @@ class BudgetRunner(private val activity: MainActivity, private val store: Store)
         val ig = IgSource(meter, if (tiktok) mapOf("Cookie" to siteCookie(true), "Referer" to "https://www.tiktok.com/") else emptyMap())
         if (web != null) { status = "Opening TikTok"; web.open() }
         val seen = HashSet<String>()
+        val photos = store.get("bgPhotos", "true") == "true"
         var cursor = ""
         var pages = 0
         status = "Finding videos"
         while (done < plan.count && pages < 6) {
             currentCoroutineContext().ensureActive()
-            val (list, next) = web?.page(source, cursor, query) ?: ig.page(source, cursor, query)
+            val (list, next) = web?.page(source, cursor, query, photos) ?: ig.page(source, cursor, query, photos)
             pages++; used = meter.used
             for (c in list) {
                 if (done >= plan.count) break
                 currentCoroutineContext().ensureActive()
-                if (!seen.add(c.id) || c.durationSec <= 0.0 || c.durationSec > plan.maxSec) continue
+                if (!seen.add(c.id)) continue
+                if (c.photos.isNotEmpty()) {
+                    if (store.videos.any { it.name == c.name }) continue
+                    status = "Downloading ${done + 1} of ${plan.count}"
+                    val post = savePost(c, plan, ig, meter, if (tiktok) "TikTok" else "Instagram") ?: continue
+                    withContext(Dispatchers.Main) { store.add(listOf(post)) }
+                    done++; used = meter.used
+                    continue
+                }
+                if (c.durationSec <= 0.0 || c.durationSec > plan.maxSec) continue
                 if (store.videos.any { it.name == c.name }) continue
                 val variant = ig.pick(c, plan.heightP) { meter.remaining - 150_000 } ?: continue
                 status = "Downloading ${done + 1} of ${plan.count}"
@@ -408,7 +508,7 @@ class BudgetRunner(private val activity: MainActivity, private val store: Store)
                 val copied = try {
                     resolver.openOutputStream(uri)!!.use { ig.copy(variant.url, it) { used = meter.used } }
                 } catch (e: Throwable) { resolver.delete(uri, null, null); throw e }
-                val video = Video(ContentUris.parseId(uri), c.name, copied, System.currentTimeMillis(), "Instagram",
+                val video = Video(ContentUris.parseId(uri), c.name, copied, System.currentTimeMillis(), if (tiktok) "TikTok" else "Instagram",
                     (c.durationSec * 1000).toLong(), variant.width, variant.height)
                 withContext(Dispatchers.Main) { store.add(listOf(video)) }
                 done++; used = meter.used
@@ -449,6 +549,7 @@ private fun NumberPick(store: Store, title: String, key: String, default: Int, m
 
 @Composable
 fun LoginDialog(title: String, url: String, done: () -> Unit) {
+    var note by remember { mutableStateOf("Loading") }
     Dialog(done, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.statusBarsPadding()) {
@@ -456,11 +557,29 @@ fun LoginDialog(title: String, url: String, done: () -> Unit) {
                     Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
                     TextButton(done) { Text("Done") }
                 }
+                if (note.isNotEmpty()) Text(note, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 AndroidView({ ctx ->
                     WebView(ctx).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        webViewClient = WebViewClient()
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.setSupportMultipleWindows(false)
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        settings.userAgentString = UA
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        webChromeClient = WebChromeClient()
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView?, u: String?) { note = "" }
+                            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                                if (request?.isForMainFrame == true) note = "Could not load the page (" + (error?.description ?: "error") + "). Check your connection and try again."
+                            }
+                            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
+                                if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) note = "The site answered with error " + errorResponse?.statusCode + ". Try again in a minute."
+                            }
+                        }
                         loadUrl(url)
                     }
                 }, Modifier.fillMaxSize())
@@ -476,6 +595,9 @@ fun BudgetSheet(store: Store, activity: MainActivity, close: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     var ask by remember { mutableStateOf(false) }
     var keepAsk by remember { mutableStateOf(false) }
+    var musicAsk by remember { mutableStateOf(false) }
+    val photos = store.get("bgPhotos", "true") == "true"
+    fun proceed() { if (photos && store.get("musicFolder", "").isEmpty()) musicAsk = true else keepAsk = true }
     val mb = store.get("bgMb", "100").toInt()
     val count = store.get("bgCount", "20").toInt()
     val quality = store.get("bgQuality", "720").toInt()
@@ -518,6 +640,10 @@ fun BudgetSheet(store: Store, activity: MainActivity, close: () -> Unit) {
                 supportingContent = { Text(if (auto) "Lowers quality, length or count to fit" else "Ask me first. Never goes over the limit.") },
                 trailingContent = { Switch(auto, { store.set("bgAuto", it.toString()) }) })
             if (auto) Choices(store, "Lower this first", "bgFirst", listOf("Quality", "Length", "Count"), "Quality")
+            ListItem({ Text("Include photo posts") }, Modifier.clickable { store.set("bgPhotos", (!photos).toString()) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                supportingContent = { Text("Photo carousels and slideshows stay together as one slide post with music") },
+                trailingContent = { Switch(photos, { store.set("bgPhotos", it.toString()) }) })
 
             Surface(Modifier.fillMaxWidth().padding(top = 8.dp), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.padding(16.dp), Arrangement.spacedBy(2.dp)) {
@@ -535,16 +661,20 @@ fun BudgetSheet(store: Store, activity: MainActivity, close: () -> Unit) {
                 else LinearProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth())
                 Text("${"%.1f".format(run.used / 1048576.0)} of ${run.limit / 1_048_576} MB, ${run.done} of ${run.total} videos", color = dim, style = MaterialTheme.typography.labelMedium)
             }
-            Cta(if (run.running) "Downloading" else "Download", { if (!auto && !plan.fitsAsRequested) ask = true else keepAsk = true },
+            Cta(if (run.running) "Downloading" else "Download", { if (!auto && !plan.fitsAsRequested) ask = true else proceed() },
                 Modifier.fillMaxWidth().padding(top = 8.dp), enabled = loggedIn && ready && !run.running && plan.fitsBudget)
             if (run.running) OutlinedButton({ run.cancel() }, Modifier.fillMaxWidth()) { Text("Stop") }
         }
     }
-    if (login) LoginDialog("Log in to $site", if (tiktok) "https://www.tiktok.com/login" else "$IG/accounts/login/") { login = false; CookieManager.getInstance().flush(); tick++ }
+    if (login) LoginDialog("Log in to $site", if (tiktok) "https://www.tiktok.com/login/phone-or-email/email" else "$IG/accounts/login/") { login = false; CookieManager.getInstance().flush(); tick++ }
     if (ask) AlertDialog({ ask = false }, title = { Text("Over the limit as set") },
         text = { Text("$mb MB is not enough for $count videos at ${quality}p. Use ${plan.count} videos at ${plan.heightP}p, up to ${plan.maxSec} s?") },
-        confirmButton = { TextButton({ ask = false; keepAsk = true }) { Text("Use this plan") } },
+        confirmButton = { TextButton({ ask = false; proceed() }) { Text("Use this plan") } },
         dismissButton = { TextButton({ ask = false }) { Text("Change settings") } })
+    if (musicAsk) AlertDialog({ musicAsk = false }, title = { Text("Music for photo posts") },
+        text = { Text("Photo posts play as slides with a song. Choose a folder with your music and posts without music get a random song, matched to the photos by the AI.") },
+        confirmButton = { TextButton({ musicAsk = false; activity.musicPicker.launch(null) }) { Text("Choose folder") } },
+        dismissButton = { TextButton({ musicAsk = false; keepAsk = true }) { Text("Without music") } })
     if (keepAsk) AlertDialog({ keepAsk = false }, title = { Text("Keep Reelsbox awake?") },
         text = { Text("Android can pause downloads when the app goes to the background. Keep it alive with a small notification until the download finishes?") },
         confirmButton = {

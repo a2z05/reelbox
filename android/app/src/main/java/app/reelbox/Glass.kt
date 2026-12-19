@@ -25,7 +25,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RectangleShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
@@ -99,7 +102,7 @@ fun Modifier.liquid(backdrop: Backdrop, shape: Shape, strong: Boolean = false, f
     )
 }
 
-/* The glass tab bar keeps the design's own layout: floating pill, full-width bar, round dock or centered plus */
+/* The glass tab bar keeps each design's own bar: flush icon bar (Instagram), text tabs with a plus (TikTok), soft bar (Material), floating pill or round dock */
 @Composable
 fun GlassNav(d: Design, tab: Int, onTab: (Int) -> Unit, backdrop: Backdrop, modifier: Modifier = Modifier) {
     val g = d.glyphs()
@@ -107,10 +110,36 @@ fun GlassNav(d: Design, tab: Int, onTab: (Int) -> Unit, backdrop: Backdrop, modi
     val ink = if (tab == 0) Color.White else scheme.onSurface
     val dock = d.nav == Nav.Dock
     val tiktok = d.nav == Nav.TikTok
-    val wide = !dock && d.nav != Nav.Floating && d.nav != Nav.Toolbar
+    val iconBar = d.nav == Nav.IconBar
+    val flush = d.nav == Nav.Bar || iconBar || tiktok
+    if (flush) {
+        val shape: Shape = if (d.nav == Nav.Bar) RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp) else RectangleShape
+        Column(modifier.fillMaxWidth().liquid(backdrop, shape, strong = true, fill = .07f).navigationBarsPadding()) {
+            Box(Modifier.fillMaxWidth().height(.5.dp).background(ink.copy(alpha = .2f)))
+            Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
+                for (i in 0..2) {
+                    val on = tab == i
+                    val bump by animateFloatAsState(if (on) 1.12f else 1f, spring(dampingRatio = .5f, stiffness = 500f), label = "navBump")
+                    Box(Modifier.weight(1f).fillMaxHeight().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onTab(i) }, Alignment.Center) {
+                        when {
+                            tiktok && i == 1 -> PlusButton { onTab(1) }
+                            tiktok -> Text(TABS[i].first, color = ink.copy(alpha = if (on) 1f else .6f), fontWeight = if (on) FontWeight.Bold else FontWeight.Medium)
+                            else -> Column(Modifier.graphicsLayer { scaleX = bump; scaleY = bump }, horizontalAlignment = Alignment.CenterHorizontally) {
+                                val chip = if (d.nav == Nav.Bar && on) Modifier.background(scheme.primary.copy(alpha = .22f), RoundedCornerShape(16.dp)).padding(horizontal = 18.dp, vertical = 4.dp) else Modifier
+                                Box(chip) { GlyphIcon(g.nav(i, on), TABS[i].first, Modifier.size(if (iconBar) 28.dp else 24.dp), ink.copy(alpha = if (on || iconBar) 1f else .7f)) }
+                                if (d.nav == Nav.Bar) Text(TABS[i].first, color = ink, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    val wide = false
     val shape: Shape = if (dock) CircleShape else MaterialTheme.shapes.extraLarge
     val pill: Shape = if (dock) CircleShape else RoundedCornerShape(24.dp)
-    val labels = !dock && !tiktok && d.nav != Nav.IconBar
+    val labels = !dock
     Row(
         modifier.navigationBarsPadding().padding(bottom = 12.dp).then(if (wide) Modifier.padding(horizontal = 14.dp).fillMaxWidth() else Modifier)
             .liquid(backdrop, shape, strong = true, fill = .08f).padding(6.dp),
@@ -118,10 +147,9 @@ fun GlassNav(d: Design, tab: Int, onTab: (Int) -> Unit, backdrop: Backdrop, modi
     ) {
         for (i in 0..2) {
             val on = tab == i
-            if (tiktok && i == 1) { Box(Modifier.weight(1f), Alignment.Center) { PlusButton { onTab(1) } }; continue }
             val bump by animateFloatAsState(if (on) 1.1f else 1f, spring(dampingRatio = .5f, stiffness = 500f), label = "navBump")
-            val cell = (if (wide) Modifier.weight(1f) else Modifier).graphicsLayer { scaleX = bump; scaleY = bump }.clip(pill)
-                .background(if (on) scheme.primary.copy(alpha = .28f) else Color.Transparent).clickable { onTab(i) }
+            val cell = Modifier.graphicsLayer { scaleX = bump; scaleY = bump }.clip(pill)
+                .background(if (on) scheme.primary.copy(alpha = .24f) else Color.Transparent).clickable { onTab(i) }
             Column(cell.padding(horizontal = if (dock) 12.dp else 18.dp, vertical = if (dock) 12.dp else 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 GlyphIcon(g.nav(i, on), TABS[i].first, Modifier.size(if (dock) 26.dp else 24.dp), ink)
                 if (labels) Text(TABS[i].first, color = ink, style = MaterialTheme.typography.labelSmall)

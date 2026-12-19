@@ -207,7 +207,7 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
             tagSheet?.let { v -> TagSheet(store, v, { activity.smart.resuggest(store) }) { tagSheet = null } }
             songFor?.let { v -> SongDialog(v, activity, store, player) { songFor = null } }
         }
-        if (LocalGlass.current.top) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(top + 56.dp).liquid(topBackdrop, androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp), fill = .05f))
+        if (LocalGlass.current.top && design.feed == FeedStyle.Standard) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(top + 56.dp).liquid(topBackdrop, androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp), fill = .05f))
         FeedTop(design, feed, { feed = it }, store, add, top) { searchOpen = true }
         if (searchOpen) SearchSheet(store, activity, { feed = it; searchOpen = false }) { searchOpen = false }
     }
@@ -322,7 +322,7 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
         }
 
         Column(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 48.dp + bottom), Arrangement.spacedBy(8.dp)) {
-            val glassBack = if (glass.actions) vb else null
+            val glassBack = if (glass.actions && design.feed == FeedStyle.Standard) vb else null
             Action(if (video.liked) g.liked else g.like, if (video.liked) "Unlike" else "Like", if (video.liked) design.like else Color.White, glassBack) { like(!video.liked); buzz() }
             Action(g.tag, "Tags", Color.White, glassBack) { onTags() }
             Action(g.share, "Share", Color.White, glassBack) { send(activity, video.uri, "video/*") }
@@ -343,7 +343,7 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
                 Slider(if (active) position else 0f, seekTo, Modifier.padding(horizontal = 8.dp).height(32.dp).semantics { contentDescription = "Seek" },
                     colors = SliderDefaults.colors(thumbColor = Color.Transparent, activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent))
             } else SeekBar(if (active) position else 0f, seekTo, design.seek, Modifier.padding(horizontal = 8.dp).semantics { contentDescription = "Seek" }, glide = !still,
-                dots = design.dots, accent = design.like, glass = if (glass.seek) vb else null, durationMs = durMs, preview = if (glass.preview && active) frameAt else null)
+                dots = design.dots, accent = design.like, glass = if (glass.seek && design.feed == FeedStyle.Standard) vb else null, durationMs = durMs, preview = if (glass.preview && active) frameAt else null)
         }
     }
 }

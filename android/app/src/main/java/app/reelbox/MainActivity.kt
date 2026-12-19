@@ -323,7 +323,7 @@ fun App(store: Store, activity: MainActivity) {
     val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val ctx = Ctx(
         tab, if (design.nav == Nav.Header) 0.dp else status + (if (design.nav == Nav.Tabs) 48.dp else 0.dp),
-        if (glassCfg(store).nav) navInset + 88.dp else when (design.nav) { Nav.Tabs, Nav.Header -> navInset; Nav.Floating, Nav.Toolbar -> navInset + 88.dp; Nav.Dock -> navInset + 84.dp; else -> 0.dp }, busy.isNotEmpty(), design)
+        if (glassCfg(store).nav) navInset + (if (design.nav == Nav.Bar || design.nav == Nav.IconBar || design.nav == Nav.TikTok) 56.dp else 88.dp) else when (design.nav) { Nav.Tabs, Nav.Header -> navInset; Nav.Floating, Nav.Toolbar -> navInset + 88.dp; Nav.Dock -> navInset + 84.dp; else -> 0.dp }, busy.isNotEmpty(), design)
     /* movable, so switching design keeps the feed, scroll position and library state */
     val body = remember {
         movableContentOf { c: Ctx ->

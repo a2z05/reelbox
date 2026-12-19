@@ -18,6 +18,7 @@
 - A tag button on every design's feed for adding tags, and a separate search for tags or AI descriptions
 - Liquid glass (blur and refraction over the playing video) for the nav bar, seek bar, feed buttons and volume panel, plus a frame preview while you drag the seek bar
 - Six designs, each with its own icon set
+- Paste TikTok or Instagram links to download them on a data budget with no login, including photo posts
 - Tap a video in the library to play it there, then tag, hide, share or remove it; a re-sync button refreshes folders, music and the AI
 - The AI learns from the videos you tag (nearest tagged videos vote, Wrong answers count against) and from what you like, to rank your feed
 - Frosted liquid glass on more surfaces (top bar, sheets with window blur), light haptics and springy animations

@@ -52,6 +52,8 @@ fun SeekBar(
     val seek by rememberUpdatedState(onSeek)
     val frameOf by rememberUpdatedState(preview)
     val density = LocalDensity.current
+    val tick = rememberHaptics()
+    var lastStep by remember { mutableIntStateOf(-1) }
     val smooth by animateFloatAsState(progress.coerceIn(0f, 1f), tween(if (glide) 240 else 0, easing = LinearEasing), label = "seek")
     val shown = if (dragging) drag else smooth
     val height by animateDpAsState(if (dragging) thickness * 2.5f else thickness, tween(if (glide) 140 else 0), label = "seekHeight")
@@ -68,7 +70,12 @@ fun SeekBar(
                 onDragStart = { o -> dragging = true; drag = (o.x / size.width).coerceIn(0f, 1f) },
                 onDragEnd = { seek(drag); dragging = false },
                 onDragCancel = { dragging = false },
-                onHorizontalDrag = { change, _ -> drag = (change.position.x / size.width).coerceIn(0f, 1f); change.consume() })
+                onHorizontalDrag = { change, _ ->
+                    drag = (change.position.x / size.width).coerceIn(0f, 1f)
+                    val step = (drag * 20).toInt()
+                    if (step != lastStep) { lastStep = step; tick(false) }
+                    change.consume()
+                })
         }) {
         if (glass != null) {
             val track = maxOf(height, 8.dp)

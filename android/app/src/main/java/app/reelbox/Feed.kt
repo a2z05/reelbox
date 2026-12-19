@@ -12,6 +12,12 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import android.graphics.Bitmap
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import android.media.MediaMetadataRetriever
 import android.view.LayoutInflater
 import androidx.compose.ui.graphics.ImageBitmap
@@ -179,6 +185,9 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
             }
 
             val motion = LocalGlass.current
+            val tick = rememberHaptics()
+            var lastPage by remember { mutableIntStateOf(-1) }
+            LaunchedEffect(pager.settledPage) { if (lastPage >= 0 && lastPage != pager.settledPage) tick(false); lastPage = pager.settledPage }
             val fling = if (motion.bounce) PagerDefaults.flingBehavior(pager, snapAnimationSpec = spring(dampingRatio = .72f, stiffness = 320f)) else PagerDefaults.flingBehavior(pager)
             VerticalPager(pager, Modifier.fillMaxSize().then(if (motion.top) Modifier.layerBackdrop(topBackdrop) else Modifier), flingBehavior = fling) { page ->
                 Box(Modifier.fillMaxSize().graphicsLayer {
@@ -208,7 +217,7 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
 @Composable
 fun MoreSheet(store: Store, v: Video, player: ExoPlayer, close: () -> Unit, addSubtitles: () -> Unit, collect: () -> Unit, tags: () -> Unit) {
     var speed by remember { mutableFloatStateOf(player.playbackParameters.speed) }
-    ModalBottomSheet(close) {
+    GlassSheet(close) {
         LazyColumn {
             item {
                 val facts = listOfNotNull(v.source, DateFormat.getDateInstance().format(Date(v.date)), "${v.size / 1_000_000} MB",
@@ -319,6 +328,7 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
             Action(g.share, "Share", Color.White, glassBack) { send(activity, video.uri, "video/*") }
             if (video.images.isNotEmpty()) Action(Glyph(Icons.Filled.MusicNote), "Song", Color.White, glassBack) { onSong() }
             Action(g.more, "More", Color.White, glassBack) { onMore() }
+            if (design.feed == FeedStyle.Instagram) Box(Modifier.padding(top = 4.dp).size(32.dp).border(2.dp, Color.White, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp))) { Thumbnail(video, Modifier.fillMaxSize()) }
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(bottom = bottom)) {
             val shownTags = (video.tags + video.aiTags).take(4)
@@ -348,12 +358,19 @@ fun Caption(design: Design, video: Video, active: Boolean, position: Float, play
             Text(title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
             Text(time, color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.labelMedium)
         }
-        FeedStyle.Instagram -> Row(Modifier.padding(start = 16.dp, end = 80.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = .25f)), Alignment.Center) { Text(video.source.take(1), color = Color.White, fontWeight = FontWeight.Bold) }
-            Column(Modifier.padding(start = 10.dp)) {
-                Text(video.source, color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text(title, color = Color.White.copy(alpha = .85f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+        FeedStyle.Instagram -> Column(Modifier.padding(start = 16.dp, end = 80.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val ring = Brush.sweepGradient(listOf(Color(0xFFFEDA75), Color(0xFFFA7E1E), Color(0xFFD62976), Color(0xFF962FBF), Color(0xFF4F5BD5), Color(0xFFFEDA75)))
+                Box(Modifier.size(40.dp).border(2.dp, ring, CircleShape).padding(3.dp).clip(CircleShape).background(Color.White.copy(alpha = .25f)), Alignment.Center) {
+                    Text(video.source.take(1), color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                Text(video.source.lowercase(), Modifier.padding(start = 10.dp), color = Color.White, fontWeight = FontWeight.SemiBold)
             }
+            Text(buildAnnotatedString {
+                append(title)
+                (video.tags + video.aiTags).forEach { t -> append("  "); withStyle(SpanStyle(color = Color(0xFF6CB8FF))) { append("#$t") } }
+            }, Modifier.padding(top = 8.dp), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+            Text("♫  " + (if (video.music.isNotEmpty()) "Song from your folder" else "Original audio"), Modifier.padding(top = 4.dp), color = Color.White.copy(alpha = .85f), style = MaterialTheme.typography.bodySmall)
         }
         FeedStyle.Standard -> Row(Modifier.padding(start = 16.dp, end = 80.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(video.source, Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -251,7 +251,7 @@ class Smart(private val context: Context) {
         val inherited = near.flatMap { byId[it.first]?.tags ?: emptyList() }.groupingBy { it }.eachCount().filter { it.value >= 2 }.keys
         val denied = near.flatMap { byId[it.first]?.aiDeny ?: emptyList() }.toSet() + v.aiDeny
         val learnt = proto.filter { it.key !in v.tags }.map { it.key to dot(it.value, e) }.filter { it.second > .86f }.sortedByDescending { it.second }.take(2).map { it.first }
-        return (inherited + learnt + zero).filter { it !in never && it !in denied && it !in v.tags }.distinct().take(3)
+        return (inherited + knnTags(v, e, store) + learnt + zero).filter { it !in never && it !in denied && it !in v.tags }.distinct().take(3)
     }
 
     fun indexAll(store: Store) {
@@ -276,6 +276,7 @@ class Smart(private val context: Context) {
 
     /* Your own tags teach the AI: every tag you used on 2+ analyzed videos becomes an average look to match against */
     fun learn(store: Store) {
+        learnTaste(store)
         val groups = HashMap<String, MutableList<FloatArray>>()
         store.videos.toList().forEach { v ->
             val e = emb[v.id] ?: return@forEach
@@ -283,6 +284,38 @@ class Smart(private val context: Context) {
         }
         proto = groups.filter { it.value.size >= 2 }.mapValues { (_, l) -> norm(FloatArray(l[0].size) { i -> l.sumOf { it[i].toDouble() }.toFloat() }) }
     }
+
+    /* The videos you already tagged that look most like this one vote on its tags. Tags you marked Wrong count against. */
+    private fun knnTags(v: Video, e: FloatArray, store: Store): List<String> {
+        val labeled = store.videos.filter { it.id != v.id && (it.tags.isNotEmpty() || it.aiDeny.isNotEmpty()) }
+        if (labeled.size < 2) return emptyList()
+        val near = labeled.mapNotNull { o -> emb[o.id]?.let { o to dot(e, it) } }.sortedByDescending { it.second }.take(8)
+        if (near.size < 2 || near.first().second < .78f) return emptyList()
+        val weight = { s: Float -> Math.pow(s.toDouble(), 12.0) }
+        val total = near.sumOf { weight(it.second) }
+        val votes = HashMap<String, Double>()
+        val seen = HashMap<String, Int>()
+        near.forEach { (o, s) ->
+            o.tags.forEach { t -> votes[t] = (votes[t] ?: 0.0) + weight(s); seen[t] = (seen[t] ?: 0) + 1 }
+            o.aiDeny.forEach { t -> votes[t] = (votes[t] ?: 0.0) - weight(s) * .8 }
+        }
+        return votes.filter { (t, w) -> w / total >= .45 && (seen[t] ?: 0) >= 2 }.entries.sortedByDescending { it.value }.take(3).map { it.key }
+    }
+
+    /* What you like, as a direction in the AI's space: liked videos pull up, hidden and skipped ones push down */
+    fun learnTaste(store: Store) {
+        val liked = store.videos.filter { it.liked }.mapNotNull { emb[it.id] }
+        if (liked.size < 3) { store.aiTaste = emptyMap(); return }
+        val pos = norm(mean(liked))
+        val bad = store.videos.filter { it.hidden || (it.views > 2 && it.score / it.views < .25) }.mapNotNull { emb[it.id] }
+        val neg = if (bad.size >= 3) norm(mean(bad)) else null
+        val raw = store.videos.toList().mapNotNull { v -> emb[v.id]?.let { e -> v.id to (dot(e, pos) - .5f * (neg?.let { n -> dot(e, n) } ?: 0f)) } }
+        if (raw.isEmpty()) { store.aiTaste = emptyMap(); return }
+        val avg = raw.map { it.second }.average().toFloat()
+        store.aiTaste = raw.associate { (id, s) -> id to ((s - avg) * 4f).coerceIn(-1f, 1f) }
+    }
+
+    private fun mean(l: List<FloatArray>) = FloatArray(l[0].size) { i -> l.sumOf { it[i].toDouble() }.toFloat() / l.size }
 
     /* Run again after you add tags or answer the AI, so suggestions follow what it just learned */
     fun resuggest(store: Store) {

@@ -115,7 +115,7 @@ fun TagSheet(store: Store, video: Video, learn: () -> Unit, close: () -> Unit) {
         store.save(); text = ""
     }
     fun finish() { learn(); close() }
-    ModalBottomSheet({ finish() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    GlassSheet({ finish() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("Add tags", style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(text, { text = it.take(60) }, Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true,
@@ -164,7 +164,7 @@ fun SearchSheet(store: Store, activity: MainActivity, pick: (String) -> Unit, cl
     val tags = store.allTags().filter { q.isEmpty() || q in it.first }.take(60)
     val ai = activity.smart.ready && query.isNotBlank()
     val clear = ListItemDefaults.colors(containerColor = Color.Transparent)
-    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    GlassSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxHeight(.8f).padding(horizontal = 16.dp)) {
             Text("Search", style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(query, { query = it.take(60) }, Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true,

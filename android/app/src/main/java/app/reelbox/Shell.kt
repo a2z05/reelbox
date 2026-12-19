@@ -76,12 +76,14 @@ fun PlusButton(onClick: () -> Unit) = Box(Modifier.size(46.dp, 30.dp).clickable(
 @Composable
 fun Shell(d: Design, tab: Int, onTab: (Int) -> Unit, onAdd: () -> Unit, content: @Composable () -> Unit) {
     val glass = LocalGlass.current
-    if (!glass.nav && !glass.volume) { PlainShell(d, tab, onTab, onAdd, content); return }
+    val tick = rememberHaptics()
+    val tabbed: (Int) -> Unit = { if (it != tab) tick(false); onTab(it) }
+    if (!glass.nav && !glass.volume) { PlainShell(d, tab, tabbed, onAdd, content); return }
     val backdrop = rememberLayerBackdrop()
     val activity = LocalContext.current as MainActivity
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) { if (glass.nav) content() else PlainShell(d, tab, onTab, onAdd, content) }
-        if (glass.nav) GlassNav(d, tab, onTab, backdrop, Modifier.align(Alignment.BottomCenter))
+        Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) { if (glass.nav) content() else PlainShell(d, tab, tabbed, onAdd, content) }
+        if (glass.nav) GlassNav(d, tab, tabbed, backdrop, Modifier.align(Alignment.BottomCenter))
         if (glass.volume) VolumePanel(activity, backdrop)
     }
 }
@@ -259,7 +261,7 @@ fun Preview(d: Design, dark: Boolean) {
 fun DesignPicker(store: Store, close: () -> Unit) {
     val dark = when (store.get("mode", "Dark")) { "Light" -> false; "System" -> isSystemInDarkTheme(); else -> true }
     val current = store.get("design", "m3")
-    ModalBottomSheet(close) {
+    GlassSheet(close) {
         LazyColumn {
             item { Text("Design", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge) }
             items(DESIGNS, key = { it.id }) { d ->

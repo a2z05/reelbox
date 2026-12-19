@@ -74,6 +74,22 @@ class MainActivity : ComponentActivity() {
 
     private var lastScan = 0L
 
+    /* Re-sync: new videos from linked folders, entries whose file is gone, the music folder and the AI */
+    fun resync() {
+        Thread {
+            val fresh = store.newInFolders()
+            val present = store.existingIds()
+            val gone = if (present.isEmpty()) emptyList() else store.videos.filter { it.id > 0 && it.images.isEmpty() && it.id !in present }
+            music.songs(true)
+            runOnUiThread {
+                if (fresh.isNotEmpty()) store.add(fresh)
+                if (gone.isNotEmpty()) store.removeAll(gone.map { it.id }.toSet())
+                if (smart.ready) smart.resuggest(store)
+                say("Synced: ${fresh.size} new, ${gone.size} removed")
+            }
+        }.start()
+    }
+
     /* Looks for new videos in linked folders every time the app opens, not only after a restart */
     fun autoAdd() {
         if (store.get("autoLink", "true") != "true" || store.folders.isEmpty()) return
@@ -429,8 +445,9 @@ fun Action(glyph: Glyph, label: String, tint: Color = Color.White, backdrop: Bac
     val pressed by src.collectIsPressedAsState()
     val bounce = LocalGlass.current.bounce
     val press by animateFloatAsState(if (pressed && bounce) .82f else 1f, spring(dampingRatio = .42f, stiffness = 600f), label = "press")
+    val pop by animateFloatAsState(if (tint != Color.White) 1.15f else 1f, spring(dampingRatio = .35f, stiffness = 450f), label = "pop")
     Box(Modifier.size(if (plain) 56.dp else 52.dp).graphicsLayer { scaleX = press; scaleY = press }.then(look).clip(CircleShape).clickable(interactionSource = src, indication = null, onClick = onClick), Alignment.Center) {
-        GlyphIcon(glyph, label, Modifier.size(if (plain) 34.dp else 24.dp), tint)
+        GlyphIcon(glyph, label, Modifier.size(if (plain) 34.dp else 24.dp).graphicsLayer { scaleX = pop; scaleY = pop }, tint)
     }
 }
 
@@ -456,7 +473,7 @@ fun ImportSheet(list: List<Pair<Video, String>>, close: () -> Unit, add: (List<V
     val videos = list.map { it.first }
     val groups = listOf("All" to videos) + videos.groupBy { it.source }.toList() +
         list.groupBy { it.second.trimEnd('/').substringAfterLast('/') }.map { (folder, l) -> "Folder: $folder" to l.map { it.first } }
-    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    GlassSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxHeight(.92f).padding(horizontal = 16.dp)) {
             Text("What do you want to add?", style = MaterialTheme.typography.titleLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -486,7 +503,7 @@ fun BackupSheet(store: Store, close: () -> Unit, start: (List<Video>, BackupOpts
     var marks by remember { mutableStateOf(true) }
     var prefs by remember { mutableStateOf(true) }
     val videos = when (which) { "All" -> store.videos.toList(); "Liked" -> store.videos.filter { it.liked }; else -> emptyList() }
-    ModalBottomSheet(close) {
+    GlassSheet(close) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), Arrangement.spacedBy(8.dp)) {
             Text("Back up", style = MaterialTheme.typography.titleLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("All", "Liked", "No videos").forEach { FilterChip(which == it, { which = it }, { Text(it) }) } }

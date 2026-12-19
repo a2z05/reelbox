@@ -28,7 +28,7 @@ fun MethodRow(title: String, note: String, icon: ImageVector, onClick: () -> Uni
 /* Every method here keeps the files where they are */
 @Composable
 fun AddMethods(close: () -> Unit, phone: () -> Unit, link: () -> Unit, files: () -> Unit, budget: () -> Unit) {
-    ModalBottomSheet(close) {
+    GlassSheet(close) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Text("Add videos", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
             Text("Videos stay where they are. Reelsbox only remembers their address, so nothing is copied.", Modifier.padding(16.dp, 4.dp, 16.dp, 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)

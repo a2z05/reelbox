@@ -158,6 +158,8 @@ class Store(private val context: Context) {
     }
 
     /* For You: likes, watch time, taste per source, freshness, some chance */
+    @Volatile var aiTaste: Map<Long, Float> = emptyMap()
+
     fun rank(feed: String): List<Video> {
         val hide = get("hideWatched", "false") == "true"
         val pool = videos.filter { !it.hidden && when { feed == "liked" -> it.liked; feed.startsWith("c:") -> it.id in (collections[feed.drop(2)] ?: emptyList()); feed.startsWith("t:") -> feed.drop(2) in it.tags || feed.drop(2) in it.aiTags; else -> !(hide && it.views > 0) } }
@@ -169,7 +171,7 @@ class Store(private val context: Context) {
         val now = System.currentTimeMillis()
         return pool.map { v ->
             val watched = if (v.views > 0) v.score / v.views else 0.7
-            var s = watched + (taste[v.source] ?: 0.0) + ((v.tags + v.aiTags).maxOfOrNull { tagTaste[it] ?: 0.0 } ?: 0.0).coerceIn(-1.0, 1.5) + Math.random() * variety
+            var s = watched + (taste[v.source] ?: 0.0) + ((v.tags + v.aiTags).maxOfOrNull { tagTaste[it] ?: 0.0 } ?: 0.0).coerceIn(-1.0, 1.5) + Math.random() * variety + (if (get("aiTasteOn", "true") == "true") (aiTaste[v.id] ?: 0f).toDouble() * 1.5 else 0.0)
             if (v.liked) s += 1.0
             if (v.views == 0) s += 1.5
             if (v.seen > 0) s -= 3 * exp((v.seen - now) / 4.32e7)

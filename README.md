@@ -18,6 +18,9 @@
 - A tag button on every design's feed for adding tags, and a separate search for tags or AI descriptions
 - Liquid glass (blur and refraction over the playing video) for the nav bar, seek bar, feed buttons and volume panel, plus a frame preview while you drag the seek bar
 - Six designs, each with its own icon set
+- Tap a video in the library to play it there, then tag, hide, share or remove it; a re-sync button refreshes folders, music and the AI
+- The AI learns from the videos you tag (nearest tagged videos vote, Wrong answers count against) and from what you like, to rank your feed
+- Frosted liquid glass on more surfaces (top bar, sheets with window blur), light haptics and springy animations
 - Settings is a menu with sub menus (Look, Motion and glass, Import, Playback, Gestures, Feed, Smart features, Privacy, About)
 - The app asks before it downloads an update and before a data-budget download
 - New videos in linked folders are picked up every time the app opens

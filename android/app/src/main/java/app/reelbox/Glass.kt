@@ -1,6 +1,20 @@
 package app.reelbox
 
 import android.media.AudioManager
+import android.view.WindowManager
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import com.kashif_e.backdrop.shadow.InnerShadow
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -42,8 +56,8 @@ import kotlin.math.roundToInt
 /* Look and motion settings that every design shares. One menu in Settings drives them. */
 class GlassCfg(
     val nav: Boolean = false, val seek: Boolean = false, val actions: Boolean = false, val volume: Boolean = false, val preview: Boolean = true,
-    val clarity: Float = .6f, val bounce: Boolean = true, val motionBlur: Boolean = false, val blurAmount: Float = .5f,
-    val top: Boolean = false, val sheets: Boolean = false,
+    val clarity: Float = .4f, val bounce: Boolean = true, val motionBlur: Boolean = false, val blurAmount: Float = .5f,
+    val top: Boolean = false, val sheets: Boolean = false, val haptics: Boolean = true,
 )
 
 val LocalGlass = compositionLocalOf { GlassCfg() }
@@ -54,20 +68,21 @@ fun glassCfg(store: Store): GlassCfg {
     fun pct(key: String, d: Int) = (store.get(key, d.toString()).toIntOrNull() ?: d).coerceIn(0, 100) / 100f
     return GlassCfg(
         on("glassNav"), on("glassSeek"), on("glassActions"), on("glassVol"), store.get("seekPreview", "true") == "true",
-        pct("glassClarity", 60), store.get("bounce", "true") == "true",
+        pct("glassClarity", 40), store.get("bounce", "true") == "true",
         Build.VERSION.SDK_INT >= 31 && store.get("motionBlur", "true") == "true", pct("motionBlurAmount", 50),
-        on("glassTop"), on("glassSheets"),
+        on("glassTop"), on("glassSheets"), store.get("haptics", "true") == "true",
     )
 }
 
-/* Blur, refraction and a rim light over what the backdrop captured, tinted by the current theme */
+/* Frosted glass: blur, refraction, a gradient sheen, a rim light and an inner shadow, tinted by the current theme */
 @Composable
 fun Modifier.liquid(backdrop: Backdrop, shape: Shape, strong: Boolean = false, fill: Float = .10f): Modifier {
     val scheme = MaterialTheme.colorScheme
-    val clarity = LocalGlass.current.clarity
-    val tint = lerp(Color.White, scheme.primary, .22f)
-    val alpha = (fill * (1.2f - clarity)).coerceAtLeast(.01f)
-    val blurDp = ((if (strong) 7f else 3f) * (1.3f - clarity)).coerceAtLeast(.5f)
+    val frost = 1f - LocalGlass.current.clarity
+    val tint = lerp(Color.White, scheme.primary, .18f)
+    val top = fill * (.9f + 1.6f * frost)
+    val bottom = fill * (.3f + .5f * frost)
+    val blurDp = (if (strong) 5f else 2f) + (if (strong) 9f else 5f) * frost
     val shade = scheme.scrim
     return drawBackdrop(
         backdrop = backdrop,
@@ -75,11 +90,12 @@ fun Modifier.liquid(backdrop: Backdrop, shape: Shape, strong: Boolean = false, f
         effects = {
             vibrancy()
             blur(blurDp.dp.toPx())
-            lens((if (strong) 22 else 14).dp.toPx(), (if (strong) 40 else 26).dp.toPx())
+            lens((if (strong) 24 else 16).dp.toPx(), (if (strong) 46 else 30).dp.toPx())
         },
-        highlight = { Highlight.Ambient },
-        shadow = { Shadow(radius = 10.dp, color = shade.copy(alpha = .16f)) },
-        onDrawSurface = { drawRect(tint.copy(alpha = alpha)) },
+        highlight = { Highlight.Default },
+        shadow = { Shadow(radius = 12.dp, color = shade.copy(alpha = .2f)) },
+        innerShadow = { InnerShadow(radius = 6.dp, alpha = .28f) },
+        onDrawSurface = { drawRect(Brush.verticalGradient(listOf(tint.copy(alpha = top), tint.copy(alpha = bottom)))) },
     )
 }
 
@@ -103,7 +119,8 @@ fun GlassNav(d: Design, tab: Int, onTab: (Int) -> Unit, backdrop: Backdrop, modi
         for (i in 0..2) {
             val on = tab == i
             if (tiktok && i == 1) { Box(Modifier.weight(1f), Alignment.Center) { PlusButton { onTab(1) } }; continue }
-            val cell = (if (wide) Modifier.weight(1f) else Modifier).clip(pill)
+            val bump by animateFloatAsState(if (on) 1.1f else 1f, spring(dampingRatio = .5f, stiffness = 500f), label = "navBump")
+            val cell = (if (wide) Modifier.weight(1f) else Modifier).graphicsLayer { scaleX = bump; scaleY = bump }.clip(pill)
                 .background(if (on) scheme.primary.copy(alpha = .28f) else Color.Transparent).clickable { onTab(i) }
             Column(cell.padding(horizontal = if (dock) 12.dp else 18.dp, vertical = if (dock) 12.dp else 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 GlyphIcon(g.nav(i, on), TABS[i].first, Modifier.size(if (dock) 26.dp else 24.dp), ink)
@@ -145,4 +162,34 @@ fun VolumePanel(activity: MainActivity, backdrop: Backdrop) {
             }
         }
     }
+}
+
+/* Bottom sheets: with glass on, the window behind them is blurred */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GlassSheet(onDismissRequest: () -> Unit, sheetState: SheetState = rememberModalBottomSheetState(), content: @Composable ColumnScope.() -> Unit) {
+    ModalBottomSheet(onDismissRequest, sheetState = sheetState) {
+        WindowBlur()
+        content()
+    }
+}
+
+@Composable
+fun WindowBlur(radius: Int = 40) {
+    val on = LocalGlass.current.sheets
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+    SideEffect {
+        if (on && window != null && Build.VERSION.SDK_INT >= 31) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            window.attributes = window.attributes.also { it.blurBehindRadius = radius }
+        }
+    }
+}
+
+/* A light tick, or a firm one, when haptics are on */
+@Composable
+fun rememberHaptics(): (Boolean) -> Unit {
+    val haptic = LocalHapticFeedback.current
+    val on = LocalGlass.current.haptics
+    return remember(haptic, on) { { strong: Boolean -> if (on) haptic.performHapticFeedback(if (strong) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove) } }
 }

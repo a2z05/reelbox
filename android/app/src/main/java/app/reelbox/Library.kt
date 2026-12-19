@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
@@ -42,6 +43,7 @@ fun Library(store: Store, add: () -> Unit, design: Design, bottom: Dp = 0.dp, bu
     var sort by remember { mutableStateOf("Newest") }
     var sortMenu by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<Video?>(null) }
+    var play by remember { mutableStateOf<Video?>(null) }
     var picked by remember { mutableStateOf(setOf<Long>()) }
     var collect by remember { mutableStateOf<List<Long>?>(null) }
     var tagSel by remember { mutableStateOf(setOf<String>()) }
@@ -95,6 +97,7 @@ fun Library(store: Store, add: () -> Unit, design: Design, bottom: Dp = 0.dp, bu
     Column(Modifier.padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Library", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+            IconButton({ (context as MainActivity).resync() }) { Icon(Icons.Filled.Sync, "Re-sync") }
             IconButton(budget) { Icon(Icons.Filled.CloudDownload, "Download on a data budget") }
             IconButton(add) { Icon(Icons.Filled.Add, "Add videos") }
         }
@@ -124,7 +127,7 @@ fun Library(store: Store, add: () -> Unit, design: Design, bottom: Dp = 0.dp, bu
         }
         if (shown.isEmpty()) Text("No videos match.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         else LibraryList(shown, design, picked, bottom, { picked = if (it.id in picked) picked - it.id else picked + it.id }) {
-            if (picked.isNotEmpty()) picked = if (it.id in picked) picked - it.id else picked + it.id else open = it
+            if (picked.isNotEmpty()) picked = if (it.id in picked) picked - it.id else picked + it.id else play = it
         }
     }
     open?.let { v ->
@@ -137,6 +140,7 @@ fun Library(store: Store, add: () -> Unit, design: Design, bottom: Dp = 0.dp, bu
                 }
             })
     }
+    play?.let { v -> LibraryPlayer(v, store, context as MainActivity) { play = null } }
     collect?.let { ids -> CollectionDialog(store, ids) { collect = null; picked = emptySet() } }
     if (manage) ManageTagsDialog(store) { manage = false }
 }

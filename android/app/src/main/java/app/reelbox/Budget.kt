@@ -314,7 +314,7 @@ class TikTokSource(private val activity: MainActivity, private val meter: Budget
             web = WebView(activity).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
-                settings.userAgentString = DESKTOP_UA
+                settings.userAgentString = chromeUa(activity)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 addJavascriptInterface(bridge, "RB")
                 webViewClient = object : WebViewClient() {
@@ -548,15 +548,36 @@ private fun NumberPick(store: Store, title: String, key: String, default: Int, m
     Slider(value.coerceIn(min, max).toFloat(), { store.set(key, it.roundToInt().toString()) }, valueRange = min.toFloat()..max.toFloat())
 }
 
+/* The browser identity WebView would send if it were Chrome: the same version, without the markers that give it away */
+fun chromeUa(ctx: android.content.Context): String = WebSettings.getDefaultUserAgent(ctx).replace("; wv", "").replace(" Version/4.0", "")
+
 @Composable
 fun LoginDialog(title: String, url: String, done: () -> Unit) {
     var note by remember { mutableStateOf("Loading") }
+    var web by remember { mutableStateOf<WebView?>(null) }
+    var cookieBox by remember { mutableStateOf(false) }
+    var cookie by remember { mutableStateOf("") }
+    val tiktok = url.contains("tiktok")
+    LaunchedEffect(url) { delay(12_000); if (note == "Loading") note = "Still blank? Tap Reload" + (if (tiktok) ", or use Cookie to paste a session cookie." else ".") }
     Dialog(done, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.statusBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleMedium)
+                    TextButton({ note = "Loading"; web?.reload() }) { Text("Reload") }
+                    if (tiktok) TextButton({ cookieBox = !cookieBox }) { Text("Cookie") }
                     TextButton(done) { Text("Done") }
+                }
+                if (cookieBox) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(cookie, { cookie = it }, Modifier.weight(1f), singleLine = true, label = { Text("sessionid value") })
+                    TextButton({
+                        val v = cookie.trim()
+                        if (v.isNotEmpty()) {
+                            CookieManager.getInstance().setCookie("https://www.tiktok.com", "sessionid=$v; Domain=.tiktok.com; Path=/; Secure")
+                            CookieManager.getInstance().flush()
+                            note = "Cookie saved. Tap Done."
+                        }
+                    }) { Text("Save") }
                 }
                 if (note.isNotEmpty()) Text(note, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 AndroidView({ ctx ->
@@ -568,7 +589,7 @@ fun LoginDialog(title: String, url: String, done: () -> Unit) {
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                        settings.userAgentString = if (url.contains("tiktok")) DESKTOP_UA else UA
+                        settings.userAgentString = if (tiktok) chromeUa(ctx) else UA
                         settings.builtInZoomControls = true
                         settings.displayZoomControls = false
                         CookieManager.getInstance().setAcceptCookie(true)
@@ -577,15 +598,15 @@ fun LoginDialog(title: String, url: String, done: () -> Unit) {
                         webViewClient = object : WebViewClient() {
                             override fun onPageFinished(view: WebView?, u: String?) { note = "" }
                             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                                if (request?.isForMainFrame == true) note = "Could not load the page (" + (error?.description ?: "error") + "). Check your connection and try again."
+                                if (request?.isForMainFrame == true) note = "Could not load the page (" + (error?.description ?: "error") + "). Check your connection and tap Reload."
                             }
                             override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
-                                if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) note = "The site answered with error " + errorResponse?.statusCode + ". Try again in a minute."
+                                if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) note = "The site answered with error " + errorResponse?.statusCode + ". Tap Reload in a minute."
                             }
                         }
                         loadUrl(url, mapOf("X-Requested-With" to ""))
                     }
-                }, Modifier.fillMaxSize())
+                }, Modifier.fillMaxSize(), update = { web = it })
             }
         }
     }
@@ -619,7 +640,7 @@ fun BudgetSheet(store: Store, activity: MainActivity, close: () -> Unit) {
     fun go(alive: Boolean) { keepAsk = false; if (alive) activity.keepDownloadAlive(true); start() }
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { go(true) }
 
-    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    GlassSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), Arrangement.spacedBy(4.dp)) {
             Text("Data budget", style = MaterialTheme.typography.titleLarge)
             Text("Download Instagram or TikTok videos without going over your data limit.", color = dim, style = MaterialTheme.typography.bodyMedium)

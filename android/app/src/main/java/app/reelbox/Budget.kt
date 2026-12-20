@@ -653,7 +653,19 @@ fun LoginDialog(title: String, url: String, done: () -> Unit) {
     var scriptError by remember { mutableStateOf("") }
     val failed = remember { mutableStateListOf<String>() }
     val tiktok = url.contains("tiktok")
+    var pageText by remember { mutableStateOf("") }
     LaunchedEffect(url) { delay(12_000); if (note == "Loading") note = "Still blank? Tap Reload" + (if (tiktok) ", or use Cookie to paste a session cookie." else ".") }
+    LaunchedEffect(url) {
+        val site = if (tiktok) "https://www.tiktok.com" else IG
+        while (true) {
+            delay(1000)
+            if ("sessionid=" in CookieManager.getInstance().getCookie(site).orEmpty()) { note = "Logged in"; delay(500); done(); break }
+        }
+    }
+    LaunchedEffect(url) {
+        delay(8000)
+        web?.evaluateJavascript("(function(){return document.body ? document.body.innerText.slice(0,160) : ''})()") { v -> pageText = v.orEmpty().removeSurrounding("\"").replace("\\n", " ") }
+    }
     Dialog(done, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.statusBarsPadding()) {
@@ -678,6 +690,7 @@ fun LoginDialog(title: String, url: String, done: () -> Unit) {
                 if (failed.isNotEmpty()) Text("Could not reach: " + failed.take(3).joinToString(", ") + ". If these are the site's own servers, your network or VPN is blocking them and the page stays white. Use a VPN that covers Reelsbox, then tap Reload.",
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 if (scriptError.isNotEmpty()) Text("Page error: $scriptError", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                if (pageText.isNotBlank() && note != "Logged in") Text("The page says: $pageText", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                 AndroidView({ ctx ->
                     WebView(ctx).apply {
                         settings.javaScriptEnabled = true

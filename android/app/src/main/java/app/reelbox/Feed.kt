@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import android.graphics.Bitmap
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
@@ -259,6 +260,14 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
     val smoothPos by animateFloatAsState(if (active) position else 0f, tween(if (still) 0 else 240, easing = LinearEasing), label = "wave")
     val glass = LocalGlass.current
     val vb = rememberLayerBackdrop()
+    var firstFrame by remember(video.id, active) { mutableStateOf(false) }
+    DisposableEffect(player, video.id, active) {
+        val listener = object : androidx.media3.common.Player.Listener { override fun onRenderedFirstFrame() { firstFrame = true } }
+        if (active) player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    LaunchedEffect(video.id, active) { if (active) { delay(1200); firstFrame = true } }
+    val cover by animateFloatAsState(if (active && !firstFrame) 1f else 0f, tween(160), label = "cover")
     val captured = glass.seek || glass.actions || glass.motionBlur || glass.top
     val capture = if (captured) Modifier.layerBackdrop(vb) else Modifier
     var held by remember { mutableStateOf(false) }
@@ -291,6 +300,7 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
             },
             onRelease = { it.player = null })
         else Thumbnail(video, Modifier.fillMaxSize().then(capture), if (fill) ContentScale.Crop else ContentScale.Fit)
+        if (cover > 0f && video.images.isEmpty()) Thumbnail(video, Modifier.fillMaxSize().graphicsLayer { alpha = cover }, if (fill) ContentScale.Crop else ContentScale.Fit)
 
         Box(Modifier.fillMaxSize().pointerInput(video.id) {
             detectTapGestures(

@@ -30,6 +30,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.*
@@ -175,10 +177,30 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() { stopService(Intent(this, KeepAlive::class.java)); super.onDestroy() }
 
+    var crashReport by mutableStateOf<String?>(null)
+
+    override fun onPause() {
+        super.onPause()
+        if (::store.isInitialized) runCatching { store.saveNow() }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching { java.io.File(filesDir, "crash.txt").writeText(e.stackTraceToString().take(4000)) }
+            previous?.uncaughtException(t, e)
+        }
         enableEdgeToEdge()
         store = Store(applicationContext)
+        // If the last run crashed, go back to the default look and turn the risky effects off, and say why
+        val crashFile = java.io.File(filesDir, "crash.txt")
+        if (crashFile.exists()) {
+            crashReport = crashFile.readText()
+            crashFile.delete()
+            store.set("design", "m3"); store.set("glass", "false"); store.set("motionBlur", "false"); store.set("dualPlayer", "false")
+            store.saveNow()
+        }
         smart = Smart(applicationContext)
         if (store.get("secure", "false") == "true") window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
         handleShare(intent)
@@ -349,6 +371,17 @@ fun App(store: Store, activity: MainActivity) {
     if (methods) AddMethods({ methods = false }, { methods = false; addFromPhone() }, { methods = false; linkFolder.launch(null) }, { methods = false; chooseFiles.launch(arrayOf("video/*", "application/octet-stream")) }, { methods = false; activity.budgetOpen = true })
     if (picker) DesignPicker(store) { picker = false }
     if (activity.budgetOpen) BudgetSheet(store, activity) { activity.budgetOpen = false }
+    activity.crashReport?.let { r ->
+        AlertDialog({ activity.crashReport = null }, title = { Text("Reelsbox closed unexpectedly") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("I switched back to the default look and turned the risky effects off, so the app can open. If you report this, include the text below.")
+                    Text(r.take(900), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelSmall)
+                }
+            },
+            confirmButton = { TextButton({ activity.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("crash", r)); activity.crashReport = null }) { Text("Copy") } },
+            dismissButton = { TextButton({ activity.crashReport = null }) { Text("Close") } })
+    }
     activity.pendingUpdate?.let { u ->
         AlertDialog({ activity.pendingUpdate = null }, title = { Text("Update " + u.tag) },
             text = { Text("A new version is ready" + (if (u.megabytes > 0) " (" + u.megabytes + " MB)" else "") + ". Download and install it now?") },

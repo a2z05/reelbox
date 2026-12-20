@@ -66,7 +66,7 @@ class Store(private val context: Context) {
 
     init {
         runCatching {
-            val o = JSONObject(file.readText())
+            val o = JSONObject(runCatching { file.readText().also { JSONObject(it) } }.getOrElse { File(file.path + ".bak").readText() })
             val list = o.getJSONArray("videos")
             for (i in 0 until list.length()) {
                 val j = list.getJSONObject(i)
@@ -82,11 +82,26 @@ class Store(private val context: Context) {
     fun get(key: String, fallback: String) = settings[key] ?: fallback
     fun set(key: String, value: String) { settings[key] = value; save() }
 
-    @Synchronized
+    private val saver = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "store-save").apply { isDaemon = true } }
+    @Volatile private var saveQueued = false
+
+    /* Saving happens off the main thread and requests are merged, so a swipe never waits for the disk */
     fun save() {
+        if (saveQueued) return
+        saveQueued = true
+        saver.schedule({ saveQueued = false; runCatching { saveNow() } }, 400, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
+    /* Writes to a temporary file first, so a crash in the middle can never leave a half-written library */
+    @Synchronized
+    fun saveNow() {
         val list = JSONArray()
         videos.toList().forEach { list.put(it.json()) }
-        file.writeText(JSONObject().put("videos", list).put("settings", JSONObject(settings.toMap())).put("collections", JSONObject(collections.mapValues { JSONArray(it.value) })).put("folders", JSONArray(folders.toList())).toString())
+        val text = JSONObject().put("videos", list).put("settings", JSONObject(settings.toMap())).put("collections", JSONObject(collections.mapValues { JSONArray(it.value) })).put("folders", JSONArray(folders.toList())).toString()
+        val tmp = File(file.path + ".tmp")
+        tmp.writeText(text)
+        if (file.exists()) runCatching { file.copyTo(File(file.path + ".bak"), overwrite = true) }
+        tmp.renameTo(file)
     }
 
     fun add(new: List<Video>) { videos.addAll(new); revision++; save() }

@@ -301,10 +301,10 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
         onDispose { bound?.removeListener(listener) }
     }
     LaunchedEffect(active, nextUp) { if (!active && !nextUp) firstFrame = false }
-    LaunchedEffect(video.id, active) { if (active) { delay(1200); firstFrame = true } }
+    LaunchedEffect(video.id, active) { if (active) { delay(700); firstFrame = true } }
     val cover by animateFloatAsState(if ((active || nextUp) && !firstFrame) 1f else 0f, tween(160), label = "cover")
     val captured = glass.seek || glass.actions || glass.motionBlur || glass.top
-    val capture = if (captured) Modifier.layerBackdrop(vb) else Modifier
+    val capture = if (glass.seek || glass.actions || glass.top) Modifier.layerBackdrop(vb) else Modifier
     var held by remember { mutableStateOf(false) }
     val g = design.glyphs()
     val ctx = LocalContext.current

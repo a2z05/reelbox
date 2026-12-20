@@ -115,12 +115,16 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
             }
         } else key(feed, store.revision) {
             val pager = rememberPagerState { queue.size }
-            val player = remember { ExoPlayer.Builder(activity).build() }
+            val players = remember { arrayOf(ExoPlayer.Builder(activity).build(), ExoPlayer.Builder(activity).build().also { it.volume = 0f }) }
+            var front by remember { mutableIntStateOf(0) }
+            var spareId by remember { mutableLongStateOf(-1L) }
+            val player = players[front]
+            val spare = players[1 - front]
             val scope = rememberCoroutineScope()
             var position by remember { mutableFloatStateOf(0f) }
             var paused by remember { mutableStateOf(false) }
             val current = queue[pager.settledPage.coerceAtMost(queue.lastIndex)]
-            DisposableEffect(Unit) { onDispose { player.release() } }
+            DisposableEffect(Unit) { onDispose { players.forEach { it.release() } } }
             DisposableEffect(player) {
                 val listener = object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
@@ -152,22 +156,51 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
                 var last = 0f
                 paused = false
                 position = 0f
-                player.setPlaybackSpeed(store.get("speed", "1").toFloat())
-                if (current.images.isEmpty() || current.music.isNotEmpty()) { player.setMediaItem(mediaFor(activity, current)); player.prepare() } else player.clearMediaItems()
-                if (store.get("resume", "true") == "true" && current.lastPos > .03f && current.duration > 0) player.seekTo((current.lastPos * current.duration).toLong())
+                val dual = store.get("dualPlayer", "true") == "true"
+                var p = player
+                if (dual && spareId == current.id && current.images.isEmpty() && !current.broken) {
+                    // The next video was already loaded on the spare player: it becomes the front one, and the old one goes quiet
+                    val old = player
+                    front = 1 - front
+                    p = players[front]
+                    old.playWhenReady = false
+                    old.volume = 0f
+                    old.stop()
+                    old.clearMediaItems()
+                    p.volume = 1f
+                } else {
+                    p.volume = 1f
+                    if (current.images.isEmpty() || current.music.isNotEmpty()) { p.setMediaItem(mediaFor(activity, current)); p.prepare() } else p.clearMediaItems()
+                }
+                spareId = -1L
+                p.setPlaybackSpeed(store.get("speed", "1").toFloat())
+                if (store.get("resume", "true") == "true" && current.lastPos > .03f && current.duration > 0) p.seekTo((current.lastPos * current.duration).toLong())
+                // Load the next video on the other player, paused and muted, so the swipe lands on a ready picture
+                val spareP = players[1 - front]
+                spareP.playWhenReady = false
+                spareP.volume = 0f
+                val nextVideo = queue.getOrNull(pager.settledPage + 1)
+                if (dual && nextVideo != null && nextVideo.images.isEmpty() && !nextVideo.broken) {
+                    spareP.setMediaItem(mediaFor(activity, nextVideo))
+                    spareP.prepare()
+                    spareId = nextVideo.id
+                } else {
+                    spareP.stop()
+                    spareP.clearMediaItems()
+                }
                 if (pager.settledPage >= queue.lastIndex - 1 && queue.size > 1) queue.addAll(feedList(store, activity.smart, feed))
                 try {
                     var advanced = false
                     while (true) {
                         val autoNext = store.get("autoNext", "false") == "true"
-                        player.repeatMode = if (autoNext) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
-                        if (player.duration > 0) {
-                            position = (player.currentPosition.toFloat() / player.duration).coerceIn(0f, 1f)
-                            if (current.duration == 0L) current.duration = player.duration
+                        p.repeatMode = if (autoNext) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+                        if (p.duration > 0) {
+                            position = (p.currentPosition.toFloat() / p.duration).coerceIn(0f, 1f)
+                            if (current.duration == 0L) current.duration = p.duration
                         }
                         furthest = maxOf(furthest, position)
                         last = position
-                        if (autoNext && !advanced && player.playbackState == Player.STATE_ENDED && pager.currentPage < queue.lastIndex) {
+                        if (autoNext && !advanced && p.playbackState == Player.STATE_ENDED && pager.currentPage < queue.lastIndex) {
                             advanced = true
                             scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
                         }
@@ -181,7 +214,7 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
                     store.save()
                 }
             }
-            LaunchedEffect(activity.inForeground, paused, more, collect, tagFor, tagSheet, searchOpen, pager.settledPage) {
+            LaunchedEffect(activity.inForeground, paused, more, collect, tagFor, tagSheet, searchOpen, pager.settledPage, player) {
                 player.playWhenReady = (activity.inForeground || store.get("background", "false") == "true") && !paused && more == null && collect == null && tagFor == null && tagSheet == null && !searchOpen
             }
 
@@ -190,7 +223,7 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
             var lastPage by remember { mutableIntStateOf(-1) }
             LaunchedEffect(pager.settledPage) { if (lastPage >= 0 && lastPage != pager.settledPage) tick(false); lastPage = pager.settledPage }
             val fling = if (motion.bounce) PagerDefaults.flingBehavior(pager, snapAnimationSpec = spring(dampingRatio = .72f, stiffness = 320f)) else PagerDefaults.flingBehavior(pager)
-            VerticalPager(pager, Modifier.fillMaxSize().then(if (motion.top) Modifier.layerBackdrop(topBackdrop) else Modifier), flingBehavior = fling) { page ->
+            VerticalPager(pager, Modifier.fillMaxSize().then(if (motion.top) Modifier.layerBackdrop(topBackdrop) else Modifier), flingBehavior = fling, beyondViewportPageCount = 1) { page ->
                 Box(Modifier.fillMaxSize().graphicsLayer {
                     if (motion.motionBlur) {
                         val away = kotlin.math.abs((pager.currentPage - page) + pager.currentPageOffsetFraction).coerceIn(0f, 1f)
@@ -199,7 +232,7 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
                     }
                 }) {
                     Clip(store, activity, queue[page], player, page == pager.settledPage, position, bottom, design,
-                        onPause = { paused = !paused }, onMore = { more = queue[page] }, onTag = { feed = "t:$it" }, onTags = { tagSheet = queue[page] }, paused = paused, onSong = { songFor = queue[page] })
+                        onPause = { paused = !paused }, onMore = { more = queue[page] }, onTag = { feed = "t:$it" }, onTags = { tagSheet = queue[page] }, paused = paused, onSong = { songFor = queue[page] }, spare = spare, nextUp = page == pager.settledPage + 1 && spareId == queue[page].id)
                 }
             }
             more?.let { v -> MoreSheet(store, v, player, { more = null }, { subTarget = v; subtitles.launch(arrayOf("*/*")) }, { collect = v }, { tagFor = v }) }
@@ -248,7 +281,7 @@ fun MoreSheet(store: Store, v: Video, player: ExoPlayer, close: () -> Unit, addS
 fun clock(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
 
 @Composable
-fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, active: Boolean, position: Float, bottom: Dp, design: Design, onPause: () -> Unit, onMore: () -> Unit, onTag: (String) -> Unit, onTags: () -> Unit, paused: Boolean = false, onSong: () -> Unit = {}) {
+fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, active: Boolean, position: Float, bottom: Dp, design: Design, onPause: () -> Unit, onMore: () -> Unit, onTag: (String) -> Unit, onTags: () -> Unit, paused: Boolean = false, onSong: () -> Unit = {}, spare: Player? = null, nextUp: Boolean = false) {
     val scope = rememberCoroutineScope()
     val heart = remember { Animatable(0f) }
     val haptic = LocalHapticFeedback.current
@@ -260,14 +293,16 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
     val smoothPos by animateFloatAsState(if (active) position else 0f, tween(if (still) 0 else 240, easing = LinearEasing), label = "wave")
     val glass = LocalGlass.current
     val vb = rememberLayerBackdrop()
-    var firstFrame by remember(video.id, active) { mutableStateOf(false) }
-    DisposableEffect(player, video.id, active) {
-        val listener = object : androidx.media3.common.Player.Listener { override fun onRenderedFirstFrame() { firstFrame = true } }
-        if (active) player.addListener(listener)
-        onDispose { player.removeListener(listener) }
+    var firstFrame by remember(video.id) { mutableStateOf(false) }
+    val bound: Player? = if (active) player else if (nextUp) spare else null
+    DisposableEffect(bound, video.id) {
+        val listener = object : Player.Listener { override fun onRenderedFirstFrame() { firstFrame = true } }
+        bound?.addListener(listener)
+        onDispose { bound?.removeListener(listener) }
     }
+    LaunchedEffect(active, nextUp) { if (!active && !nextUp) firstFrame = false }
     LaunchedEffect(video.id, active) { if (active) { delay(1200); firstFrame = true } }
-    val cover by animateFloatAsState(if (active && !firstFrame) 1f else 0f, tween(160), label = "cover")
+    val cover by animateFloatAsState(if ((active || nextUp) && !firstFrame) 1f else 0f, tween(160), label = "cover")
     val captured = glass.seek || glass.actions || glass.motionBlur || glass.top
     val capture = if (captured) Modifier.layerBackdrop(vb) else Modifier
     var held by remember { mutableStateOf(false) }
@@ -290,11 +325,11 @@ fun Clip(store: Store, activity: MainActivity, video: Video, player: ExoPlayer, 
 
     Box(Modifier.fillMaxSize()) {
         if (video.images.isNotEmpty()) SlidePost(video, active, paused, store.get("slideSeconds", "4").toIntOrNull() ?: 4, if (fill) ContentScale.Crop else ContentScale.Fit, Modifier.fillMaxSize().then(capture))
-        else if (active) AndroidView(
+        else if (active || nextUp) AndroidView(
             factory = { c -> (if (captured) LayoutInflater.from(c).inflate(R.layout.player_texture, null) as PlayerView else PlayerView(c)).apply { useController = false; keepScreenOn = store.get("awake", "true") == "true" } },
             modifier = Modifier.fillMaxSize().then(capture),
             update = {
-                it.player = player
+                it.player = if (active) player else spare
                 it.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 it.subtitleView?.setFractionalTextSize(0.0533f * store.get("subSize", "1").toFloat())
             },

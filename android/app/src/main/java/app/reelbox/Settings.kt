@@ -205,6 +205,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
             }
             if (shown == "Motion and glass") Section(design, "Motion and glass") {
                 toggle("Bouncy scrolling and taps", "bounce", true)
+                toggle("Smoother video switching", "dualPlayer", true)
                 if (android.os.Build.VERSION.SDK_INT >= 31) {
                     toggle("Motion blur while scrolling", "motionBlur", true)
                     if (store.get("motionBlur", "true") == "true") slider("Blur amount", "motionBlurAmount", 50)

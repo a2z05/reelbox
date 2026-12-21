@@ -232,7 +232,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
             }
             if (shown == "Playback") Section(design, "Playback") {
                 choice("Default speed", "speed", listOf("1", "1.25", "1.5", "2", "0.75", "0.5"), "×")
-                toggle("Resume where you left off", "resume", true)
+                toggle("Resume where you left off", "resume", false)
                 toggle("Keep screen on", "awake", true)
                 toggle("Keep playing in the background", "background") { activity.keepAlive(it) }
                 toggle("Scroll to next when a video ends", "autoNext")
@@ -285,7 +285,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
             }
             if (shown == "About") Section(design, "About") {
                 row("Made by a2z (Vnerxy)", "github.com/a2z05", Icons.Filled.Code) { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/a2z05"))) }
-                row("Check for update", "Asks before it downloads anything", Icons.Filled.Sync) { checkUpdate(activity, false, activity::say) { activity.pendingUpdate = it } }
+                row("Check for update", "Asks before it downloads anything", Icons.Filled.Sync) { checkUpdate(activity, false, activity::say) { activity.updateUi = UpdateUi(it) } }
             }
                 }
             }

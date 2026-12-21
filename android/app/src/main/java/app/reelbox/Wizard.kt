@@ -8,7 +8,9 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,7 +29,7 @@ fun MethodRow(title: String, note: String, icon: ImageVector, onClick: () -> Uni
 
 /* Every method here keeps the files where they are */
 @Composable
-fun AddMethods(close: () -> Unit, phone: () -> Unit, link: () -> Unit, files: () -> Unit, budget: () -> Unit) {
+fun AddMethods(close: () -> Unit, phone: () -> Unit, link: () -> Unit, files: () -> Unit, budget: () -> Unit, photos: () -> Unit, photoFolder: () -> Unit) {
     GlassSheet(close) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Text("Add videos", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
@@ -36,6 +38,8 @@ fun AddMethods(close: () -> Unit, phone: () -> Unit, link: () -> Unit, files: ()
             MethodRow("Link a folder", "New videos in it are added automatically", Icons.Filled.Folder, link)
             MethodRow("Choose files", "Pick videos one by one from any app", Icons.Filled.Add, files)
             MethodRow("Download on a data budget", "Instagram reels, saved posts or a hashtag, inside a limit you set", Icons.Filled.CloudDownload, budget)
+            MethodRow("Photo post from photos", "Pick photos and they become one slide post with a song", Icons.Filled.PhotoLibrary, photos)
+            MethodRow("Photo folders as posts", "Each folder, or photos named post_1, post_2, becomes a slide post", Icons.Filled.Folder, photoFolder)
         }
     }
 }
@@ -119,7 +123,7 @@ fun Wizard(store: Store, activity: MainActivity, phone: () -> Unit, link: () -> 
                 else -> {
                     Text("How should it play?", style = MaterialTheme.typography.headlineMedium)
                     listOf("resume" to "Resume where you left off", "autoNext" to "Scroll to next when a video ends", "hideWatched" to "Hide watched videos", "autoLink" to "Add new videos from linked folders").forEach { (key, label) ->
-                        val on = store.get(key, if (key == "resume" || key == "autoLink") "true" else "false") == "true"
+                        val on = store.get(key, if (key == "autoLink") "true" else "false") == "true"
                         ListItem({ Text(label) }, Modifier.clickable { store.set(key, (!on).toString()) }, trailingContent = { Switch(on, { store.set(key, it.toString()) }) })
                     }
                     Text("AI tags and smart search are optional. Turn them on later in Settings.", Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)

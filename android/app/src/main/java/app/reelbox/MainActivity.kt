@@ -111,7 +111,30 @@ class MainActivity : ComponentActivity() {
     lateinit var smart: Smart
     val budget by lazy { BudgetRunner(this, store) }
     var budgetOpen by mutableStateOf(false)
-    var pendingUpdate by mutableStateOf<UpdateInfo?>(null)
+
+    /* A photo post: its photos stay together, in order, and it gets a song from your folder */
+    fun buildPost(name: String, uris: List<android.net.Uri>): Video {
+        val post = Video(store.linkId("post:" + uris.joinToString("|")), name, 0L, System.currentTimeMillis(), "Photos", 0L, 0, 0, uris.first().toString(), uris.map { it.toString() })
+        post.music = music.pick(post.images).orEmpty()
+        return post
+    }
+
+    val photoPicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) Thread {
+            uris.forEach { runCatching { contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+            val post = buildPost("Photos " + java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date()), uris)
+            runOnUiThread { if (store.videos.none { it.id == post.id }) { store.add(listOf(post)); say("Photo post added") } }
+        }.start()
+    }
+
+    val photoFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) Thread {
+            runCatching { contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            val posts = photoGroups(this, tree).map { buildPost(it.name, it.uris) }.filter { p -> store.videos.none { it.id == p.id } }
+            runOnUiThread { if (posts.isNotEmpty()) store.add(posts); say("${posts.size} photo posts added") }
+        }.start()
+    }
+    var updateUi by mutableStateOf<UpdateUi?>(null)
     val music by lazy { Music(this, store, smart) }
     val musicPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -208,7 +231,7 @@ class MainActivity : ComponentActivity() {
         if (store.get("background", "false") == "true") keepAlive(true)
         if (store.get("lock", "false") == "true") locked = true
         setContent { Theme(store) { if (locked) LockScreen(inForeground) { authenticate() } else App(store, this) } }
-        if (savedInstanceState == null) checkUpdate(this, true, ::say) { pendingUpdate = it }
+        if (savedInstanceState == null) checkUpdate(this, true, ::say) { updateUi = UpdateUi(it) }
         if (smart.installed) smart.start(store)
     }
 
@@ -368,7 +391,7 @@ fun App(store: Store, activity: MainActivity) {
         if (wizard) Wizard(store, activity, addFromPhone, { linkFolder.launch(null) }, { chooseFiles.launch(arrayOf("video/*", "application/octet-stream")) }) { store.set("setup", "done"); wizard = false }
         else Shell(design, tab, { tab = it }, add) { body(ctx) }
     }
-    if (methods) AddMethods({ methods = false }, { methods = false; addFromPhone() }, { methods = false; linkFolder.launch(null) }, { methods = false; chooseFiles.launch(arrayOf("video/*", "application/octet-stream")) }, { methods = false; activity.budgetOpen = true })
+    if (methods) AddMethods({ methods = false }, { methods = false; addFromPhone() }, { methods = false; linkFolder.launch(null) }, { methods = false; chooseFiles.launch(arrayOf("video/*", "application/octet-stream")) }, { methods = false; activity.budgetOpen = true }, { methods = false; activity.photoPicker.launch(arrayOf("image/*")) }, { methods = false; activity.photoFolder.launch(null) })
     if (picker) DesignPicker(store) { picker = false }
     if (activity.budgetOpen) BudgetSheet(store, activity) { activity.budgetOpen = false }
     activity.crashReport?.let { r ->
@@ -382,12 +405,7 @@ fun App(store: Store, activity: MainActivity) {
             confirmButton = { TextButton({ activity.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("crash", r)); activity.crashReport = null }) { Text("Copy") } },
             dismissButton = { TextButton({ activity.crashReport = null }) { Text("Close") } })
     }
-    activity.pendingUpdate?.let { u ->
-        AlertDialog({ activity.pendingUpdate = null }, title = { Text("Update " + u.tag) },
-            text = { Text("A new version is ready" + (if (u.megabytes > 0) " (" + u.megabytes + " MB)" else "") + ". Download and install it now?") },
-            confirmButton = { TextButton({ activity.pendingUpdate = null; installUpdate(activity, u, activity::say) }) { Text("Download") } },
-            dismissButton = { TextButton({ activity.pendingUpdate = null }) { Text("Not now") } })
-    }
+    activity.updateUi?.let { UpdateDialog(it, activity) { activity.updateUi = null } }
 
     importing?.let { list ->
         ImportSheet(list, { importing = null }) { chosen ->

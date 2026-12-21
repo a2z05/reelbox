@@ -12,6 +12,8 @@ import android.provider.MediaStore
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.ConsoleMessage
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -140,6 +142,24 @@ class BudgetMeter(val limit: Long) {
 
 private const val UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 private const val IG = "https://www.instagram.com"
+
+/* TikTok's scripts call WebAuthn objects that this WebView does not have, and stop when they are missing. These stand in for them. */
+private val WEB_POLYFILL = """
+(function(){
+  try {
+    if (!window.PublicKeyCredential) {
+      var P = function(){};
+      P.isUserVerifyingPlatformAuthenticatorAvailable = function(){ return Promise.resolve(false); };
+      P.isConditionalMediationAvailable = function(){ return Promise.resolve(false); };
+      window.PublicKeyCredential = P;
+    }
+    if (!navigator.credentials) {
+      var no = function(){ return Promise.reject(new DOMException('Not allowed', 'NotAllowedError')); };
+      Object.defineProperty(navigator, 'credentials', { value: { get: no, create: no, store: no, preventSilentAccess: function(){ return Promise.resolve(); } } });
+    }
+  } catch (e) {}
+})();
+"""
 private const val DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
 fun igCookie(): String = CookieManager.getInstance().getCookie(IG).orEmpty()
@@ -409,7 +429,9 @@ class TikTokSource(private val activity: MainActivity, private val meter: Budget
                 settings.userAgentString = chromeUa(activity)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 addJavascriptInterface(bridge, "RB")
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(this, WEB_POLYFILL, setOf("*"))
                 webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) { view?.evaluateJavascript(WEB_POLYFILL, null) }
                     override fun onPageFinished(view: WebView?, url: String?) { loaded.complete(Unit) }
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                         val u = request?.url?.toString().orEmpty().substringBefore('?').lowercase()
@@ -702,6 +724,7 @@ fun LoginDialog(title: String, url: String, done: () -> Unit) {
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                         settings.userAgentString = if (tiktok) chromeUa(ctx) else UA
                         settings.builtInZoomControls = true
+                        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(this, WEB_POLYFILL, setOf("*"))
                         settings.displayZoomControls = false
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
@@ -712,6 +735,7 @@ fun LoginDialog(title: String, url: String, done: () -> Unit) {
                             }
                         }
                         webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView?, u: String?, favicon: android.graphics.Bitmap?) { view?.evaluateJavascript(WEB_POLYFILL, null) }
                             override fun onPageFinished(view: WebView?, u: String?) { note = "" }
                             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                                 if (request?.isForMainFrame == true) note = "Could not load the page (" + (error?.description ?: "error") + "). Check your connection and tap Reload."
@@ -808,8 +832,7 @@ fun BudgetSheet(store: Store, activity: MainActivity, close: () -> Unit) {
             if (run.running || run.status.isNotEmpty()) Column(Modifier.padding(top = 8.dp), Arrangement.spacedBy(6.dp)) {
                 Text(run.status, style = MaterialTheme.typography.bodyMedium)
                 val progress = { if (run.limit > 0) (run.used.toFloat() / run.limit).coerceIn(0f, 1f) else 0f }
-                if (LocalDesign.current.expressive) LinearWavyProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth())
-                else LinearProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth())
+                ThemedProgress(progress())
                 Text("${"%.1f".format(run.used / 1048576.0)} of ${run.limit / 1_048_576} MB, ${run.done} of ${run.total} videos", color = dim, style = MaterialTheme.typography.labelMedium)
             }
             Cta(if (run.running) "Downloading" else "Download", { if (!auto && !plan.fitsAsRequested) ask = true else confirmAsk = true },

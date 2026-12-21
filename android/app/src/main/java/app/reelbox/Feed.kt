@@ -174,7 +174,7 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
                 }
                 spareId = -1L
                 p.setPlaybackSpeed(store.get("speed", "1").toFloat())
-                if (store.get("resume", "true") == "true" && current.lastPos > .03f && current.duration > 0) p.seekTo((current.lastPos * current.duration).toLong())
+                if (store.get("resume", "false") == "true" && current.lastPos > .03f && current.duration > 0) p.seekTo((current.lastPos * current.duration).toLong())
                 // Load the next video on the other player, paused and muted, so the swipe lands on a ready picture
                 val spareP = players[1 - front]
                 spareP.playWhenReady = false
@@ -241,7 +241,7 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
             tagSheet?.let { v -> TagSheet(store, v, { activity.smart.resuggest(store) }) { tagSheet = null } }
             songFor?.let { v -> SongDialog(v, activity, store, player) { songFor = null } }
         }
-        if (LocalGlass.current.top && design.feed == FeedStyle.Standard) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(top + 56.dp).liquid(topBackdrop, androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp), fill = .05f))
+        if (LocalGlass.current.top && design.feed == FeedStyle.Standard) Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(top + 56.dp).liquid(topBackdrop, androidx.compose.foundation.shape.RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp, bottomStart = 28.dp, bottomEnd = 28.dp), fill = .05f))
         FeedTop(design, feed, { feed = it }, store, add, top) { searchOpen = true }
         if (searchOpen) SearchSheet(store, activity, { feed = it; searchOpen = false }) { searchOpen = false }
     }

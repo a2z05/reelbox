@@ -27,6 +27,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,9 +88,10 @@ fun Modifier.liquid(backdrop: Backdrop, shape: Shape, strong: Boolean = false, f
     val bottom = fill * (.3f + .5f * frost)
     val blurDp = (if (strong) 5f else 2f) + (if (strong) 9f else 5f) * frost
     val shade = scheme.scrim
+    val safe: Shape = if (shape is CornerBasedShape) shape else RoundedCornerShape(2.dp)
     return drawBackdrop(
         backdrop = backdrop,
-        shape = { shape },
+        shape = { safe },
         effects = {
             vibrancy()
             blur(blurDp.dp.toPx())
@@ -113,7 +115,7 @@ fun GlassNav(d: Design, tab: Int, onTab: (Int) -> Unit, backdrop: Backdrop, modi
     val iconBar = d.nav == Nav.IconBar
     val flush = d.nav == Nav.Bar || iconBar || tiktok
     if (flush) {
-        val shape: Shape = if (d.nav == Nav.Bar) RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp) else RectangleShape
+        val shape: Shape = if (d.nav == Nav.Bar) RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 2.dp, bottomStart = 2.dp) else RoundedCornerShape(2.dp)
         Column(modifier.fillMaxWidth().liquid(backdrop, shape, strong = true, fill = .07f).navigationBarsPadding()) {
             Box(Modifier.fillMaxWidth().height(.5.dp).background(ink.copy(alpha = .2f)))
             Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -137,7 +139,7 @@ fun GlassNav(d: Design, tab: Int, onTab: (Int) -> Unit, backdrop: Backdrop, modi
         return
     }
     val wide = false
-    val shape: Shape = if (dock) CircleShape else MaterialTheme.shapes.extraLarge
+    val shape: Shape = if (dock) CircleShape else RoundedCornerShape(26.dp)
     val pill: Shape = if (dock) CircleShape else RoundedCornerShape(24.dp)
     val labels = !dock
     Row(
@@ -171,7 +173,7 @@ fun VolumePanel(activity: MainActivity, backdrop: Backdrop) {
     Box(Modifier.fillMaxSize(), Alignment.CenterEnd) {
         AnimatedVisibility(show, enter = fadeIn() + slideInHorizontally { it }, exit = fadeOut() + slideOutHorizontally { it }) {
             Box(
-                Modifier.padding(end = 14.dp).size(60.dp, 240.dp).liquid(backdrop, MaterialTheme.shapes.extraLarge, strong = true, fill = .06f)
+                Modifier.padding(end = 14.dp).size(60.dp, 240.dp).liquid(backdrop, RoundedCornerShape(30.dp), strong = true, fill = .06f)
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(onVerticalDrag = { change, _ ->
                             val f = 1f - (change.position.y / size.height).coerceIn(0f, 1f)

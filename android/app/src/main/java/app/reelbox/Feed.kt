@@ -183,6 +183,7 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
                 if (dual && nextVideo != null && nextVideo.images.isEmpty() && !nextVideo.broken) {
                     spareP.setMediaItem(mediaFor(activity, nextVideo))
                     spareP.prepare()
+                    spareP.playWhenReady = false
                     spareId = nextVideo.id
                 } else {
                     spareP.stop()
@@ -194,6 +195,7 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
                     while (true) {
                         val autoNext = store.get("autoNext", "false") == "true"
                         p.repeatMode = if (autoNext) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+                        players.forEach { if (it !== p) it.playWhenReady = false }
                         if (p.duration > 0) {
                             position = (p.currentPosition.toFloat() / p.duration).coerceIn(0f, 1f)
                             if (current.duration == 0L) current.duration = p.duration
@@ -215,7 +217,10 @@ fun Feed(store: Store, activity: MainActivity, add: () -> Unit, top: Dp, bottom:
                 }
             }
             LaunchedEffect(activity.inForeground, paused, more, collect, tagFor, tagSheet, searchOpen, pager.settledPage, player) {
-                player.playWhenReady = (activity.inForeground || store.get("background", "false") == "true") && !paused && more == null && collect == null && tagFor == null && tagSheet == null && !searchOpen
+                val shouldPlay = (activity.inForeground || store.get("background", "false") == "true") && !paused && more == null && collect == null && tagFor == null && tagSheet == null && !searchOpen
+                // Only the front player may play. The spare is always held paused.
+                players[1 - front].playWhenReady = false
+                players[front].playWhenReady = shouldPlay
             }
 
             val motion = LocalGlass.current

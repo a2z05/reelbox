@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,7 +30,7 @@ fun MethodRow(title: String, note: String, icon: ImageVector, onClick: () -> Uni
 
 /* Every method here keeps the files where they are */
 @Composable
-fun AddMethods(close: () -> Unit, phone: () -> Unit, link: () -> Unit, files: () -> Unit, budget: () -> Unit, photos: () -> Unit, photoFolder: () -> Unit) {
+fun AddMethods(close: () -> Unit, phone: () -> Unit, link: () -> Unit, files: () -> Unit, budget: () -> Unit, photos: () -> Unit, photoFolder: () -> Unit, deep: () -> Unit) {
     GlassSheet(close) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Text("Add videos", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleLarge)
@@ -40,6 +41,7 @@ fun AddMethods(close: () -> Unit, phone: () -> Unit, link: () -> Unit, files: ()
             MethodRow("Download on a data budget", "Instagram reels, saved posts or a hashtag, inside a limit you set", Icons.Filled.CloudDownload, budget)
             MethodRow("Photo post from photos", "Pick photos and they become one slide post with a song", Icons.Filled.PhotoLibrary, photos)
             MethodRow("Photo folders as posts", "Each folder, or photos named post_1, post_2, becomes a slide post", Icons.Filled.Folder, photoFolder)
+            MethodRow("Find old downloads", "Scans storage for TikTok and Instagram videos Android never listed", Icons.Filled.Search, deep)
         }
     }
 }

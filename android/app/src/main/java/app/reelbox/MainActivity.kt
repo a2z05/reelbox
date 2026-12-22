@@ -76,6 +76,73 @@ class MainActivity : ComponentActivity() {
 
     private var lastScan = 0L
 
+    /* Deep scan: finds videos Android never indexed, such as old TikTok saves, by reading storage directly */
+    class DeepFind(val files: List<java.io.File>)
+
+    var deepFind by mutableStateOf<DeepFind?>(null)
+    var deepBusy by mutableStateOf(false)
+
+    private fun findVideoFiles(): List<java.io.File> {
+        val root = android.os.Environment.getExternalStorageDirectory()
+        val skipDirs = setOf("android/data", "android/obb", ".thumbnails", ".trash", ".trashed")
+        val out = ArrayList<java.io.File>()
+        fun walk(dir: java.io.File, depth: Int) {
+            if (depth > 9 || out.size > 30000) return
+            val list = dir.listFiles() ?: return
+            for (f in list) {
+                if (f.isDirectory) {
+                    val rel = f.absolutePath.removePrefix(root.absolutePath + "/").lowercase()
+                    if (rel in skipDirs || f.name.lowercase() in skipDirs) continue
+                    walk(f, depth + 1)
+                } else if (isVideoName(f.name) && f.length() > 100_000) out.add(f)
+            }
+        }
+        walk(root, 0)
+        return out
+    }
+
+    fun deepScan() {
+        if (Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
+            say("Allow all files access, then tap this again")
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        if (deepBusy) return
+        deepBusy = true
+        say("Scanning storage")
+        Thread {
+            val found = findVideoFiles().filter { f -> store.videos.none { it.name == f.name && it.size == f.length() } }
+            runOnUiThread {
+                deepBusy = false
+                if (found.isEmpty()) say("No new videos found") else deepFind = DeepFind(found)
+            }
+        }.start()
+    }
+
+    /* The files stay where they are. Each one is added to the library by its path. */
+    fun importFiles(files: List<java.io.File>) {
+        Thread {
+            val added = files.mapNotNull { f ->
+                val r = MediaMetadataRetriever()
+                try {
+                    r.setDataSource(f.absolutePath)
+                    val dur = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    var w = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                    var h = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    val turn = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                    if (turn == 90 || turn == 270) { val t = w; w = h; h = t }
+                    Video(store.linkId("file:" + f.absolutePath), f.name, f.length(), f.lastModified(), guess(f.parent ?: "", f.name), dur, w, h, Uri.fromFile(f).toString())
+                } catch (e: Exception) {
+                    null
+                } finally {
+                    runCatching { r.release() }
+                }
+            }.filter { v -> store.videos.none { it.id == v.id } }
+            runCatching { android.media.MediaScannerConnection.scanFile(this, files.map { it.absolutePath }.toTypedArray(), null, null) }
+            runOnUiThread { if (added.isNotEmpty()) store.add(added); say("${added.size} videos added") }
+        }.start()
+    }
+
     /* Re-sync: new videos from linked folders, entries whose file is gone, the music folder and the AI */
     fun resync() {
         Thread {
@@ -391,7 +458,7 @@ fun App(store: Store, activity: MainActivity) {
         if (wizard) Wizard(store, activity, addFromPhone, { linkFolder.launch(null) }, { chooseFiles.launch(arrayOf("video/*", "application/octet-stream")) }) { store.set("setup", "done"); wizard = false }
         else Shell(design, tab, { tab = it }, add) { body(ctx) }
     }
-    if (methods) AddMethods({ methods = false }, { methods = false; addFromPhone() }, { methods = false; linkFolder.launch(null) }, { methods = false; chooseFiles.launch(arrayOf("video/*", "application/octet-stream")) }, { methods = false; activity.budgetOpen = true }, { methods = false; activity.photoPicker.launch(arrayOf("image/*")) }, { methods = false; activity.photoFolder.launch(null) })
+    if (methods) AddMethods({ methods = false }, { methods = false; addFromPhone() }, { methods = false; linkFolder.launch(null) }, { methods = false; chooseFiles.launch(arrayOf("video/*", "application/octet-stream")) }, { methods = false; activity.budgetOpen = true }, { methods = false; activity.photoPicker.launch(arrayOf("image/*")) }, { methods = false; activity.photoFolder.launch(null) }, { methods = false; activity.deepScan() })
     if (picker) DesignPicker(store) { picker = false }
     if (activity.budgetOpen) BudgetSheet(store, activity) { activity.budgetOpen = false }
     activity.crashReport?.let { r ->
@@ -406,6 +473,18 @@ fun App(store: Store, activity: MainActivity) {
             dismissButton = { TextButton({ activity.crashReport = null }) { Text("Close") } })
     }
     activity.updateUi?.let { UpdateDialog(it, activity) { activity.updateUi = null } }
+    activity.deepFind?.let { f ->
+        val social = f.files.filter { guess(it.parent ?: "", it.name) in setOf("TikTok", "Instagram") }
+        AlertDialog({ activity.deepFind = null }, title = { Text("Found ${f.files.size} videos") },
+            text = { Text("TikTok and Instagram: ${social.size}\nOther: ${f.files.size - social.size}\nThey stay where they are. Nothing is copied.") },
+            confirmButton = { TextButton({ activity.importFiles(social); activity.deepFind = null }) { Text("Add TikTok and Instagram") } },
+            dismissButton = {
+                Row {
+                    TextButton({ activity.importFiles(f.files); activity.deepFind = null }) { Text("Add all") }
+                    TextButton({ activity.deepFind = null }) { Text("Cancel") }
+                }
+            })
+    }
 
     importing?.let { list ->
         ImportSheet(list, { importing = null }) { chosen ->

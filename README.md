@@ -18,6 +18,7 @@
 - A tag button on every design's feed for adding tags, and a separate search for tags or AI descriptions
 - Liquid glass (blur and refraction over the playing video) for the nav bar, seek bar, feed buttons and volume panel, plus a frame preview while you drag the seek bar
 - Six designs, each with its own icon set
+- Find old downloads scans storage for TikTok and Instagram videos that Android never indexed, and adds them without copying
 - Photos you already have become slide posts: pick photos for one post, or choose a folder (each folder, or photos named post_1, post_2, becomes a post)
 - Updates ask first, show a progress bar in the style of your design, and wait for you to tap Install
 - Paste TikTok or Instagram links to download them on a data budget with no login, including photo posts

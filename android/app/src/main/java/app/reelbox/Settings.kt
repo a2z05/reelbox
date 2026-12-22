@@ -179,6 +179,7 @@ fun SettingsScreen(store: Store, activity: MainActivity, add: () -> Unit, backup
             if (shown == "Import") Section(design, "Download") {
                 row("Download on a data budget", "Instagram and TikTok videos and photo posts", Icons.Filled.CloudDownload) { activity.budgetOpen = true }
                 row("Re-sync library", "Find new videos, drop missing ones, refresh music", Icons.Filled.Sync) { activity.resync() }
+                row("Find old downloads", "Scan storage for TikTok and Instagram videos Android never listed", Icons.Filled.Search) { activity.deepScan() }
             }
             if (shown == "Look") Section(design, "Look") {
                 val pickerDark = when (store.get("mode", "Dark")) { "Light" -> false; "System" -> isSystemInDarkTheme(); else -> true }

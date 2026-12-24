@@ -366,6 +366,11 @@ data class Ctx(val tab: Int, val top: Dp, val bottom: Dp, val busy: Boolean, val
 fun App(store: Store, activity: MainActivity) {
     var tab by remember { mutableIntStateOf(0) }
     var importing by remember { mutableStateOf<List<Pair<Video, String>>?>(null) }
+    var partial by remember { mutableStateOf(false) }
+    fun partialAccess(): Boolean = Build.VERSION.SDK_INT >= 34 &&
+        activity.checkSelfPermission(android.Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED &&
+        activity.checkSelfPermission(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED &&
+        !android.os.Environment.isExternalStorageManager()
     var backup by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf("") }
     var backPressed by remember { mutableLongStateOf(0L) }
@@ -376,10 +381,10 @@ fun App(store: Store, activity: MainActivity) {
         if (list.isEmpty()) activity.say("No new videos found") else importing = list
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r.values.any { it }) openImport() else activity.say("Allow video access in Android settings")
+        if (r.values.any { it }) { if (partialAccess()) partial = true else openImport() } else activity.say("Allow video access in Android settings")
     }
     val addFromPhone: () -> Unit = {
-        if (mediaPermissions.any { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) openImport()
+        if (mediaPermissions.any { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) { if (partialAccess()) partial = true else openImport() }
         else permission.launch(mediaPermissions)
     }
     fun work(label: String, block: suspend () -> Unit) = scope.launch {
@@ -472,6 +477,10 @@ fun App(store: Store, activity: MainActivity) {
             confirmButton = { TextButton({ activity.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("crash", r)); activity.crashReport = null }) { Text("Copy") } },
             dismissButton = { TextButton({ activity.crashReport = null }) { Text("Close") } })
     }
+    if (partial) AlertDialog({ partial = false }, title = { Text("Only some videos are visible") },
+        text = { Text("Android is only letting Reelsbox see the videos you picked earlier. To see all of them, open settings, choose Photos and videos, then Allow all. Find old downloads also works without it.") },
+        confirmButton = { TextButton({ partial = false; activity.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + activity.packageName))) }) { Text("Open settings") } },
+        dismissButton = { TextButton({ partial = false; openImport() }) { Text("Continue anyway") } })
     activity.updateUi?.let { UpdateDialog(it, activity) { activity.updateUi = null } }
     activity.deepFind?.let { f ->
         val social = f.files.filter { guess(it.parent ?: "", it.name) in setOf("TikTok", "Instagram") }

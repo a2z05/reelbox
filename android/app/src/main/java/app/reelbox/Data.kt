@@ -18,7 +18,7 @@ val SOURCES = listOf("TikTok", "Instagram", "Camera", "WhatsApp", "Telegram", "S
 fun guess(path: String, name: String): String {
     val t = "$path $name".lowercase()
     return when {
-        Regex("tiktok|snaptik|ssstik|musically|tikmate|tikwm|savett|\\b\\d{17,20}\\b").containsMatchIn(t) -> "TikTok"
+        Regex("tiktok|snaptik|ssstik|musically|tikmate|tikwm|savett|\\b\\d{17,20}\\b|\\b[0-9a-f]{32}\\b").containsMatchIn(t) -> "TikTok"
         Regex("instagram|snapinsta|saveig|inflact|igram|\\big_[a-z0-9_-]{8,}").containsMatchIn(t) -> "Instagram"
         Regex("whatsapp|-wa\\d").containsMatchIn(t) -> "WhatsApp"
         "telegram" in t -> "Telegram"
